@@ -2,30 +2,82 @@
 (() => {
   const BG = (globalThis.BG ??= {});
   const TAU = Math.PI * 2;
-  // Verhältnis von Kollisionsradius zu gezeichneter Größe. Die Königin ist mit ihrem großen Radius sonst bildfüllend.
-  const BEE_R = 13, QUEEN_R = 18;
-  const zombieScale = (z) => z.r / (z.type === 'queen' ? QUEEN_R : BEE_R);
+  const BEE_R = 13;
+  // Sterne und Lähmungsring richten sich nach dem Kollisionsradius, bei Endgegnern etwas knapper.
+  const statusScale = (z) => z.r / (z.boss ? 18 : BEE_R);
   const FLOWER_R = 14;
-  const VIEW_W = 1150, VIEW_H = 650;
+  // Sichtbarer Ausschnitt in Welt-Einheiten. Die kurze Seite zeigt immer mindestens VIEW_SHORT, auch hochkant auf dem Handy.
+  const VIEW_W = 1150, VIEW_H = 650, VIEW_SHORT = 510;
   const MAX_PARTICLES = 500;
+  // Größere Bilder lehnen manche Handys ab. Der Boden wird dann etwas gröber gemalt und gestreckt.
+  const MAX_GROUND_PIXELS = 16e6;
   const petalColors = {
     daisy: ['#ffffff', '#ffe25a'], poppy: ['#e8301c', '#ff8a4a'], cornflower: ['#3a62d8', '#8aa8ff'], tulip: ['#ff6a90', '#ffb0c0'],
     lavender: ['#8a5ad0', '#c8a8f8'], bluebell: ['#5a78e8', '#b0c4ff'], fern: ['#3f9a3a', '#8ad860'], mushroomflower: ['#e0402a', '#fff4e0'],
     foxglove: ['#d8489a', '#f8a8d8'], rose: ['#e44874', '#ff9aaa'], sunflowerGiant: ['#ffc41a', '#ffec6a'],
+    oakling: ['#8ab83c', '#d8a040'], clover: ['#f0a0c8', '#8ad05a'], waterlily: ['#ffc4e0', '#ffffff'], iris: ['#7a5ae0', '#ffd84a'],
+    thistle: ['#c05ae0', '#f0b0ff'], heather: ['#d070b8', '#f4b8e0'], cottongrass: ['#ffffff', '#f4ecd8'], orchid: ['#e080f0', '#fff0a8'],
+    oakGiant: ['#e0a030', '#9ac840'], lilyGiant: ['#ff9ccc', '#ffffff'], thistleGiant: ['#c04ae8', '#f4a8ff'], moonflowerGiant: ['#d8e4ff', '#fff6c0'],
   };
-  const sunny = ['meadow', 'daisies', 'brambles', 'hazel', 'brook'];
-  const shady = ['forest', 'edge'];
+
+  // Licht und Wetter je Level. Alles ist freiwillig:
+  // clouds   zarte Wolkenschatten und Schmetterlinge   dapple  Lichtflecken [Farbe, Stärke, Fläche je Fleck]
+  // tint     Farbverlauf über den ganzen Boden         gloom   dunkle oder farbige Flecken [Farbe, Stärke, Fläche je Fleck]
+  // shafts   schräge Lichtstrahlen [Farbe, Stärke]     fog     ziehende Schwaden [Farbe, Stärke, Zahl]
+  // veil     Dunkel oder Nebel rings um Nela [Farbe, Stärke, freier Radius, voller Radius]
+  // glitter  Funkeln auf dem Wasser 0..1               lights  Irrlichter
+  const WARM = '#ffe890', COOL = '#c4e6ff', SHADE = '#1c3a2a';
+  const scenery = {
+    meadow: { clouds: true }, daisies: { clouds: true }, brambles: { clouds: true }, hazel: { clouds: true },
+    brook: { clouds: true, glitter: 0.6 },
+    edge: { dapple: [WARM, 0.2, 200000], tint: ['rgba(210,240,120,.05)', 'rgba(5,30,35,.12)'], shafts: ['#fff0a0', 0.16] },
+    forest: { dapple: [WARM, 0.22, 200000], tint: ['rgba(210,240,120,.06)', 'rgba(5,30,35,.2)'], shafts: ['#fff0a0', 0.24] },
+    sickgrove: { gloom: ['#8a50b0', 0.26, 300000], tint: ['rgba(120,70,170,.08)', 'rgba(40,10,70,.18)'], fog: ['#b088d8', 0.2, 5] },
+    rain: { tint: ['rgba(40,60,120,.14)', 'rgba(10,20,50,.28)'] },
+    returning: { gloom: [SHADE, 0.2, 520000], dapple: [WARM, 0.2, 200000], tint: ['rgba(255,170,70,.14)', 'rgba(90,30,90,.18)'] },
+    oldOaks: { dapple: [WARM, 0.2, 160000], tint: ['rgba(255,230,120,.06)', 'rgba(10,26,10,.16)'], shafts: ['#ffeb98', 0.32] },
+    mushroomDell: { gloom: ['#0c1418', 0.3, 300000], tint: ['rgba(60,110,100,.1)', 'rgba(20,40,60,.16)'], shafts: ['#d4f0b0', 0.2], fog: ['#a8d0b8', 0.14, 4] },
+    fallenGiant: { dapple: [WARM, 0.18, 200000], tint: ['rgba(255,220,130,.08)', 'rgba(30,20,10,.1)'], shafts: ['#fff2b8', 0.4] },
+    stagThrone: { dapple: ['#ffd070', 0.22, 170000], tint: ['rgba(255,190,80,.12)', 'rgba(80,30,10,.16)'], shafts: ['#ffd878', 0.34] },
+    pebbleBank: { clouds: true, glitter: 1 },
+    reedMaze: { tint: ['rgba(255,220,120,.08)', 'rgba(60,70,20,.12)'], glitter: 0.7 },
+    rapids: { tint: ['rgba(200,235,255,.06)', 'rgba(10,30,50,.12)'], glitter: 1, fog: ['#e4f6ff', 0.2, 5] },
+    lilyCourt: { clouds: true, glitter: 1 },
+    needleFloor: { tint: ['rgba(120,190,230,.12)', 'rgba(10,40,70,.2)'], gloom: ['#0a2430', 0.2, 300000], shafts: [COOL, 0.22] },
+    resinSlope: { tint: ['rgba(150,200,235,.12)', 'rgba(30,50,80,.18)'], shafts: [COOL, 0.16] },
+    barkMines: { tint: ['rgba(110,160,190,.12)', 'rgba(20,34,54,.24)'], gloom: ['#241810', 0.24, 260000], shafts: [COOL, 0.2] },
+    waspCastle: { tint: ['rgba(130,180,210,.1)', 'rgba(20,30,50,.24)'], shafts: [COOL, 0.18], fog: ['#c0ccd4', 0.12, 4] },
+    cottonField: { fog: ['#f4e4e8', 0.26, 6], tint: ['rgba(240,220,235,.08)', 'rgba(60,40,70,.14)'] },
+    sunkenPath: { fog: ['#c4d0c0', 0.28, 7], tint: ['rgba(120,140,120,.08)', 'rgba(10,20,20,.14)'], lights: true },
+    foggyPools: { fog: ['#dcf4ec', 0.42, 6], veil: ['#9cc4bc', 0.62, 250, 640], glitter: 0.4, lights: true },
+    moonPond: { fog: ['#a8bcf0', 0.2, 4], veil: ['#0a1030', 0.5, 280, 760], glitter: 1, lights: true },
+    nestRuined: { tint: ['rgba(8,4,14,.36)', 'rgba(8,4,14,.36)'], veil: ['#08040e', 0.6, 90, 430] },
+    nestRestored: { dapple: [WARM, 0.2, 200000] },
+  };
+  function sceneryOf(theme) {
+    const found = scenery[theme];
+    if (!found) throw new Error('render.js: kein Licht für das Thema "' + theme + '", in scenery ergänzen');
+    return found;
+  }
+
+  // Farben, in denen Endgegner auftreten: [Harz, Schein, Zorn in der letzten Phase]
+  const bossColors = {
+    queen: ['#c8ff40', '#a040e0', '#ff4060'], stagKing: ['#e0b040', '#b07030', '#ff5a20'], dragonMother: ['#60ffd8', '#3090d0', '#ff4090'],
+    waspQueen: ['#ffe040', '#d08020', '#ff3820'], moonMoth: ['#d0dcff', '#6070e0', '#e060ff'],
+  };
 
   function create(canvas) {
     const art = BG.art;
-    const { glow, ellipse, leaf, star, rgba } = art;
+    const { glow, ellipse, leaf, star, rgba, drawInsect, insectScale } = art;
     const g = canvas.getContext('2d', { alpha: false });
     let cssW = 0, cssH = 0, dpr = 1, s = 1;
-    let world = null, ground = null, groundRes = 0, vignette = null, hurtStrips = null, lantern = null;
+    let world = null, light = null, ground = null, groundRes = 0, vignette = null, hurtStrips = null;
+    // Vorgerenderte Stimmung in Gerätepixeln
+    let veil = null, shaft = null, fogBank = null;
     const crownCache = new Map();
     let stamped = new Set();
     let particles = [], crownAlpha = new Map(), motes = [];
-    let streams = [], focus = null;
+    let streams = [], pools = [], focus = null, faded = new Set(), touch = false;
     let camX = 0, camY = 0, left = 0, top = 0, viewW = 0, viewH = 0;
     let time = 0, shake = 0, hurt = 0, rand = Math.random;
 
@@ -40,7 +92,7 @@
       canvas.height = Math.round(cssH * dpr);
       canvas.style.width = cssW + 'px';
       canvas.style.height = cssH + 'px';
-      s = Math.max(cssW / VIEW_W, cssH / VIEW_H);
+      s = Math.min(Math.max(cssW / VIEW_W, cssH / VIEW_H), Math.min(cssW, cssH) / VIEW_SHORT);
       viewW = cssW / s;
       viewH = cssH / s;
       if (!world) return;
@@ -50,12 +102,14 @@
 
     // Bis dahin zeichnet frame() den alten Boden gestreckt.
     function refine() {
-      if (world && groundRes !== s * dpr) bakeGround();
+      if (world && groundRes !== groundResolution()) bakeGround();
     }
+
+    const groundResolution = () => Math.min(s * dpr, Math.sqrt(MAX_GROUND_PIXELS / (world.width * world.height)));
 
     // Boden, Kronen und Ränder liegen in Gerätepixeln vor: 1:1-Kopien sind um ein Vielfaches billiger als skalierte.
     function bakeGround() {
-      groundRes = s * dpr;
+      groundRes = groundResolution();
       ground = art.canvas(world.width * groundRes, world.height * groundRes);
       // Ein deckendes Bild lässt sich deutlich schneller kopieren.
       const c = ground.getContext('2d', { alpha: false });
@@ -72,7 +126,7 @@
       crownCache.clear();
     }
 
-    const plantScale = (p) => (p.species === 'sunflowerGiant' ? 2.4 : p.r / FLOWER_R);
+    const plantScale = (p) => (art.isGiant(p.species) ? 2.4 : p.r / FLOWER_R);
 
     function stamp(p) {
       const c = ground.getContext('2d');
@@ -80,28 +134,23 @@
       stamped.add(p.id);
     }
 
-    // Ruhendes Licht, Schatten und Dunst werden in den Boden gebacken.
+    // Ruhendes Licht und Schatten werden in den Boden gebacken.
     function bakeLight(c) {
-      const theme = world.theme, { width: w, height: h } = world;
+      const { theme, width: w, height: h } = world;
       const spread = art.rng(art.hash(theme) + 2);
-      const spots = (every, radius, color, alpha, additive) => {
+      const spots = ([color, alpha, every], radius, additive) => {
         for (let i = 0; i < (w * h) / every; i++) glow(c, spread() * w, spread() * h, radius * (0.6 + spread()), color, alpha, additive);
       };
-      if (sunny.includes(theme) || theme === 'returning') spots(520000, 250, '#1c3a2a', 0.3, false);
-      if (shady.includes(theme) || theme === 'returning' || theme === 'nestRestored') spots(200000, 100, '#ffe890', 0.2, true);
-      if (theme === 'sickgrove') spots(300000, 220, '#8a50b0', 0.3, false);
-      const tints = {
-        forest: ['rgba(210,240,120,.08)', 'rgba(5,30,35,.24)'], edge: ['rgba(210,240,120,.08)', 'rgba(5,30,35,.2)'],
-        sickgrove: ['rgba(120,70,170,.14)', 'rgba(40,10,70,.26)'], rain: ['rgba(40,60,120,.2)', 'rgba(10,20,50,.32)'],
-        returning: ['rgba(255,170,70,.2)', 'rgba(90,30,90,.22)'], nestRuined: ['rgba(8,4,14,.36)', 'rgba(8,4,14,.36)'],
-      }[theme];
-      if (tints) {
+      if (light.clouds) spots([SHADE, 0.26, 520000], 250, false);
+      if (light.gloom) spots(light.gloom, 230, false);
+      if (light.dapple) spots(light.dapple, 100, true);
+      if (light.tint) {
         const gr = c.createLinearGradient(0, 0, w, h);
-        gr.addColorStop(0, tints[0]);
-        gr.addColorStop(1, tints[1]);
+        gr.addColorStop(0, light.tint[0]);
+        gr.addColorStop(1, light.tint[1]);
         c.fillStyle = gr;
         c.fillRect(0, 0, w, h);
-      } else if (sunny.includes(theme)) glow(c, w * 0.2, h * 0.1, w * 0.6, '#fff096', 0.08);
+      } else if (light.clouds) glow(c, w * 0.2, h * 0.1, w * 0.6, '#fff096', 0.08);
       if (theme === 'nestRuined')
         for (const o of world.obstacles) {
           if (o.kind === 'combIntact') glow(c, o.x, o.y, 280, '#c87818', 0.55);
@@ -130,27 +179,76 @@
     function bakeOverlay() {
       vignette = edgeStrips(world.kind === 'level' ? '#06140a' : '#120802', 0.5);
       hurtStrips = edgeStrips('#d01808', 0.75);
-      lantern = null;
-      if (world.kind !== 'nestRuined') return;
-      // Dunkelheit mit einem Lichtloch um Nela, als ein Bild, das mit ihr wandert.
-      const w = canvas.width * 2, h = canvas.height * 2;
-      lantern = art.canvas(w, h);
-      const c = lantern.getContext('2d');
-      const gr = c.createRadialGradient(w / 2, h / 2, 90 * s * dpr, w / 2, h / 2, 430 * s * dpr);
-      gr.addColorStop(0, 'rgba(8,4,14,0)');
-      gr.addColorStop(1, 'rgba(8,4,14,.6)');
+      veil = light.veil ? bakeVeil(...light.veil) : null;
+      shaft = light.shafts ? bakeShaft(...light.shafts) : null;
+      fogBank = light.fog ? bakeFog(...light.fog) : null;
+    }
+
+    // Dunkelheit oder Nebel mit einem Loch um Nela, als ein Bild, das mit ihr wandert.
+    function bakeVeil(color, alpha, clear, full) {
+      const w = canvas.width * 2, h = canvas.height * 2, k = s * dpr;
+      const image = art.canvas(w, h), c = image.getContext('2d');
+      const gr = c.createRadialGradient(w / 2, h / 2, clear * k, w / 2, h / 2, full * k);
+      gr.addColorStop(0, rgba(color, 0));
+      gr.addColorStop(1, rgba(color, alpha));
       c.fillStyle = gr;
       c.fillRect(0, 0, w, h);
+      return image;
+    }
+
+    // Ein schräger Strahl, an den Rändern und Enden weich.
+    const SHAFT = { w: 330, h: 620, lean: 210 };
+    function bakeShaft(color, alpha) {
+      const k = s * dpr, image = art.canvas(SHAFT.w * k, SHAFT.h * k), c = image.getContext('2d');
+      c.scale(k, k);
+      const strips = 26, wide = (SHAFT.w - SHAFT.lean) / strips;
+      for (let i = 0; i < strips; i++) {
+        const u = (i + 0.5) / strips;
+        const gr = c.createLinearGradient(0, 0, 0, SHAFT.h);
+        const strength = alpha * Math.sin(u * Math.PI) ** 1.5 * (0.75 + 0.25 * Math.sin(u * 17));
+        gr.addColorStop(0, rgba(color, 0));
+        gr.addColorStop(0.25, rgba(color, strength));
+        gr.addColorStop(0.7, rgba(color, strength * 0.7));
+        gr.addColorStop(1, rgba(color, 0));
+        c.fillStyle = gr;
+        c.beginPath();
+        c.moveTo(SHAFT.lean + i * wide, 0);
+        c.lineTo(SHAFT.lean + (i + 1.04) * wide, 0);
+        c.lineTo((i + 1.04) * wide, SHAFT.h);
+        c.lineTo(i * wide, SHAFT.h);
+        c.fill();
+      }
+      return image;
+    }
+
+    const FOG = { w: 620, h: 260 };
+    function bakeFog(color, alpha) {
+      const k = s * dpr, image = art.canvas(FOG.w * k, FOG.h * k), c = image.getContext('2d'), wisps = art.rng(4);
+      c.scale(k, k);
+      for (let i = 0; i < 9; i++) {
+        const r = 70 + wisps() * 60;
+        c.save();
+        c.translate(r * 1.6 + wisps() * (FOG.w - r * 3.2), r * 0.75 + wisps() * (FOG.h - r * 1.5));
+        c.scale(1.6, 0.75);
+        art.softSpot(c, 0, 0, r, color, alpha * (0.5 + wisps() * 0.5));
+        c.restore();
+      }
+      return image;
     }
 
     function reset(next) {
       world = next;
+      light = sceneryOf(world.theme);
       rand = art.rng(art.hash(world.theme) + 1);
       particles = [];
       crownAlpha = new Map();
       shake = hurt = time = 0;
       focus = null;
-      streams = world.water.map(measure);
+      faded = new Set();
+      const courses = world.water.map(measure), isPool = (course) => course.length < 40;
+      streams = courses.filter((course) => !isPool(course));
+      pools = courses.filter(isPool).map(({ points, halfWidth }) => ({ x: (points[0].x + points.at(-1).x) / 2, y: points[0].y, r: halfWidth }));
+      art.prepareInsects(new Set(world.zombies.map((z) => 'zombie:' + z.type)));
       motes = Array.from({ length: 22 }, () => ({ x: rand() * 1600, y: rand() * 1000, phase: rand() * TAU, size: between(0.6, 1.4), color: rand() }));
       bakeGround();
       bakeOverlay();
@@ -194,20 +292,88 @@
     const puffs = (n, x, y, speed, color, size = 16) => burst(n, x, y, speed, () => ({ kind: 'puff', color, size: between(size * 0.6, size), life: between(0.4, 0.8) }));
     const petalBurst = (n, x, y, speed, colors) => burst(n, x, y, speed, () => ({ kind: 'petal', color: pick(colors), size: between(11, 17), spin: between(-7, 7), life: between(0.8, 1.5), drag: 2.4, fall: 30 }));
     const ring = (x, y, from, to, color, life = 0.4, width = 5) => add({ kind: 'ring', x, y, from, size: to, color, life, width });
+    const flash = (x, y, size, color, life = 0.45) => add({ kind: 'flash', x, y, size, color, life });
+    const shards = (n, x, y, speed, colors, size = 9) => burst(n, x, y, speed, () => ({ kind: 'shard', color: pick(colors), size: between(size * 0.5, size), spin: between(-12, 12), life: between(0.4, 0.8), drag: 3.5, fall: 60 }));
+    const sparks = (n, x, y, angle, color) => {
+      for (let i = 0; i < n; i++) {
+        const a = angle + between(-0.9, 0.9), v = between(160, 420);
+        add({ kind: 'spark', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: a, color, size: between(8, 16), life: between(0.15, 0.32), drag: 5 });
+      }
+    };
+    const shakeBy = (amount) => { shake = Math.max(shake, amount); };
+    const SOIL = ['#5a3c22', '#7a5430', '#3a2616', '#96703f'];
+    const zombieById = (id) => world.zombies.find((z) => z.id === id);
+    const bossColor = (type) => {
+      const colors = bossColors[type];
+      if (!colors) throw new Error('render.js: keine Farben für den Endgegner "' + type + '", in bossColors ergänzen');
+      return colors;
+    };
 
     function transform(e) {
       const colors = petalColors[e.species];
       if (!colors) throw new Error('Unbekannte Pflanze im Ereignis transformed: ' + e.species);
-      add({ kind: 'flash', x: e.x, y: e.y, size: 75, life: 0.45, color: '#ffc840' });
-      ring(e.x, e.y, 10, 95, '#fff3a0', 0.6, 7);
+      const giant = art.isGiant(e.species);
+      flash(e.x, e.y, giant ? 190 : 75, '#ffc840', giant ? 0.9 : 0.45);
+      ring(e.x, e.y, 10, giant ? 260 : 95, '#fff3a0', giant ? 1.1 : 0.6, 7);
+      if (giant) petalBurst(40, e.x, e.y, 460, colors);
       for (let i = 0; i < 36; i++) add({ kind: 'swirl', x: e.x, y: e.y, rot: (i / 36) * TAU * 3, from: between(4, 16), size: between(5, 11), reach: between(35, 80), life: between(0.8, 1.4), color: i % 4 ? '#ffd83a' : '#fff6c0' });
       for (let i = 0; i < 7; i++) add({ kind: 'vine', x: e.x, y: e.y, rot: (i / 7) * TAU + between(-0.3, 0.3), size: between(52, 78), life: between(1.3, 1.7), bend: i % 2 ? 1 : -1 });
       petalBurst(24, e.x, e.y, 260, colors);
       shake = Math.max(shake, 5);
     }
 
+    // Wer solches Gefolge ruft.
+    const summonerOf = (follower) => Object.keys(BG.config.zombie).find((type) => BG.config.zombie[type].summon?.type === follower);
+
+    // Was im Augenblick des Angriffs aufwirbelt. Arten mit eigenem Ereignis (Landung, Ausbruch, Blitz) bleiben hier still.
+    const attackEffects = {
+      bite: (e) => dots(6, e.x, e.y, 90, '#c8ff40', 7, 0.35),
+      spit: (e) => dots(8, e.x, e.y, 110, '#c8ff40', 8, 0.35),
+      charge: (e) => puffs(8, e.x, e.y, 110, '#c8b890', 14),
+      dart: (e, z) => { if (z) sparks(12, e.x, e.y, z.attackAngle + Math.PI, '#c8f8ff'); puffs(5, e.x, e.y, 120, '#e8f8ff', 12); },
+      leap: (e) => { ring(e.x, e.y, 6, 40, '#d8f4ff', 0.3, 4); puffs(5, e.x, e.y, 90, '#d8ecf4', 12); },
+      combo: (e, z) => { if (z) add({ kind: 'swoosh', x: e.x, y: e.y, rot: z.attackAngle, size: z.r + 26, life: 0.16, color: '#ff6a3a' }); },
+      drain: (e) => dots(4, e.x, e.y, 70, '#ffd860', 6, 0.3),
+      burst: () => {}, erupt: () => {}, flash: () => {}, summon: () => {}, tend: () => {},
+    };
+    function attack(e) {
+      const effect = attackEffects[e.attackKind];
+      if (!effect) throw new Error('Unbekannte Angriffsart im Ereignis zombieAttack: ' + e.attackKind);
+      const gap = (z) => Math.hypot(z.x - e.x, z.y - e.y);
+      // Das Ereignis kann einen Schritt alt sein, der Angreifer ist dann schon etwas weiter.
+      effect(e, world.zombies.filter((z) => z.attackKind === e.attackKind).sort((a, b) => gap(a) - gap(b))[0]);
+    }
+
+    const abilityEffects = {
+      ramSting: (e) => { puffs(9, e.x, e.y, 120, '#ffe8b0', 15); ring(e.x, e.y, 8, 46, '#ffb030', 0.3, 6); shakeBy(4); },
+      honeyShot: (e) => { dots(8, e.x, e.y, 120, '#ffc030', 8, 0.35); ring(e.x, e.y, 6, 30, '#ffe080', 0.22, 4); },
+      bloomBurst: (e) => {
+        ring(e.x, e.y, 14, e.radius, '#fff0a0', 0.55, 12);
+        ring(e.x, e.y, 6, e.radius * 0.7, '#ffb0d8', 0.45, 7);
+        for (let i = 0; i < 26; i++) {
+          const a = (i / 26) * TAU, v = e.radius * 3;
+          add({ kind: 'petal', x: e.x, y: e.y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, rot: a, color: pick(['#ff9ac8', '#fff4fa', '#ffd84a', '#c8a0ff']), size: between(13, 19), spin: between(-3, 3), life: between(0.7, 1.1), drag: 3 });
+        }
+      },
+      beetleShell: (e) => { ring(e.x, e.y, 60, 24, '#e08a4a', 0.35, 8); shards(8, e.x, e.y, 60, ['#8a3c1a', '#e08a4a'], 8); },
+      dragonGlide: (e) => { ring(e.x, e.y, 8, 62, '#a0f4ff', 0.45, 6); dots(14, e.x, e.y, 170, '#a0f4ff', 8, 0.5); },
+      tripleSting: (e) => ring(e.x, e.y, 6, 40, '#ff9a3a', 0.25, 5),
+      glowFlash: (e) => {
+        flash(e.x, e.y, e.radius * 1.5, '#fff0a0', 0.5);
+        ring(e.x, e.y, 12, e.radius, '#fff8c0', 0.45, 12);
+        ring(e.x, e.y, 6, e.radius * 0.75, '#ffffff', 0.35, 5);
+        stars(18, e.x, e.y, e.radius * 2.6);
+      },
+    };
+    function ability(e) {
+      const effect = abilityEffects[e.id];
+      if (!effect) throw new Error('Unbekannte Technik im Ereignis ability: ' + e.id);
+      effect(e);
+    }
+
     const effects = {
-      sting: (e) => add({ kind: 'swoosh', x: e.x, y: e.y, rot: world.player.angle, size: 40, life: 0.16 }),
+      // Beim Dreifachstich glüht der Bogen.
+      sting: (e) => add({ kind: 'swoosh', x: e.x, y: e.y, rot: world.player.angle, size: world.effects.player.stingReach * 0.9, life: 0.16, color: world.player.flurry ? '#ff8a2a' : '#ffd84a' }),
       stingHit: (e) => { stars(6, e.x, e.y, 210); dots(8, e.x, e.y, 170, '#ffb020', 9, 0.35); ring(e.x, e.y, 4, 34, '#ffffff', 0.18, 4); shake = Math.max(shake, 4); },
       paralyzed: (e) => { stars(10, e.x, e.y, 150); ring(e.x, e.y, 10, 52, '#ffe25a', 0.45); },
       woke: (e) => { puffs(10, e.x, e.y, 90, '#7a4a9a'); ring(e.x, e.y, 10, 55, '#b06ad0', 0.4); },
@@ -222,8 +388,13 @@
       },
       pickup: (e) => { dots(14, e.x, e.y, 130, '#ffc020', 9); ring(e.x, e.y, 6, 36, '#ffe080', 0.35); },
       zombieAlert: (e) => add({ kind: 'alert', x: e.x, y: e.y - 34, vy: -18, color: '#ffd23a', size: 20, life: 0.8 }),
-      zombieAttack: (e) => { if (e.attackKind === 'charge') puffs(8, e.x, e.y, 110, '#c8b890', 14); else dots(6, e.x, e.y, 90, '#c8ff40', 7, 0.35); },
-      resinSplash: (e) => { puffs(6, e.x, e.y, 90, '#7a9a20', 11); dots(10, e.x, e.y, 130, '#c8ff40', 7, 0.45); },
+      zombieAttack: attack,
+      resinSplash: (e) => {
+        const splash = { resin: ['#7a9a20', '#c8ff40'], honeyShot: ['#e09a1a', '#ffd860'] }[e.kind];
+        if (!splash) throw new Error('Unbekanntes Geschoss im Ereignis resinSplash: ' + e.kind);
+        puffs(6, e.x, e.y, 90, splash[0], 11);
+        dots(10, e.x, e.y, 130, splash[1], 7, 0.45);
+      },
       sporePulse: (e) => puffs(10, e.x, e.y, 110, '#8a4aa8', 20),
       interact: (e) => dots(7, e.x, e.y, 70, '#fff0a0', 7),
       helperHurt: (e) => stars(4, e.x, e.y, 120, '#8ac8ff'),
@@ -232,8 +403,32 @@
       helperSting: (e) => { stars(4, e.x, e.y, 150, '#bfe4ff'); ring(e.x, e.y, 4, 24, '#8ad0ff', 0.18, 3); },
       helperJoined: (e) => { ring(e.x, e.y, 10, 90, '#8ad8ff', 0.8, 6); petalBurst(20, e.x, e.y, 170, ['#3d8ae8', '#8ac8ff', '#ffe25a']); },
       helperBark: () => {},
-      queenAwakes: (e) => { ring(e.x, e.y, 20, 360, '#c8ff40', 1.1, 14); puffs(26, e.x, e.y, 260, '#7a9a20', 30); dots(30, e.x, e.y, 320, '#c8ff40', 10, 1.1); shake = 12; },
-      queenPhase: (e) => { ring(e.x, e.y, 20, 320, '#c060ff', 0.9, 14); puffs(30, e.x, e.y, 320, '#6a2a90', 34); shake = 14; },
+      ability,
+      abilityBlocked: (e) => puffs(e.reason === 'pollen' ? 5 : 3, e.x, e.y, 60, '#b8b0a0', 9),
+      shieldHit: (e) => { shards(12, e.x, e.y, 260, ['#c8702c', '#8a3c1a', '#ffb868']); ring(e.x, e.y, 14, 56, '#ffc070', 0.35, 6); shakeBy(5); },
+      armorHit: (e) => {
+        const z = zombieById(e.zombieId), p = world.player, a = Math.atan2(p.y - e.y, p.x - e.x), r = z ? z.r : 20;
+        const x = e.x + Math.cos(a) * r, y = e.y + Math.sin(a) * r;
+        sparks(9, x, y, a, '#fff6d0');
+        add({ kind: 'clang', x: e.x, y: e.y, rot: a, size: r + 12, life: 0.24 });
+        shakeBy(2);
+      },
+      shellUp: (e) => { ring(e.x, e.y, 34, 14, '#e8f0ff', 0.25, 4); puffs(5, e.x, e.y, 70, '#d8d0c0', 10); },
+      burrow: (e) => { shards(14, e.x, e.y, 170, SOIL, 10); puffs(7, e.x, e.y, 80, '#8a6a48', 16); },
+      erupt: (e) => { shards(26, e.x, e.y, 330, SOIL, 13); puffs(12, e.x, e.y, 150, '#8a6a48', 24); ring(e.x, e.y, 12, e.radius, '#ffe0a8', 0.35, 8); shakeBy(8); },
+      leapLand: (e) => { ring(e.x, e.y, 8, e.radius * 1.15, '#d8f4ff', 0.4, 7); ring(e.x, e.y, 4, e.radius * 0.7, '#ffffff', 0.3, 3); dots(16, e.x, e.y, 210, '#bfe8ff', 8, 0.45); shakeBy(6); },
+      flash: (e) => { flash(e.x, e.y, e.radius * 1.5, '#f0ff90', 0.4); ring(e.x, e.y, 10, e.radius, '#fdffd0', 0.32, 9); stars(12, e.x, e.y, e.radius * 2.4, '#f8ffb0'); shakeBy(5); },
+      tended: (e) => { ring(e.x, e.y, 8, 48, '#d890ff', 0.5, 5); burst(7, e.x, e.y, 80, () => ({ kind: 'plus', color: '#e8b0ff', size: between(6, 10), life: between(0.6, 1), fall: -70 })); },
+      pollenDrained: (e) => { dots(12, e.x, e.y, 150, '#ffd030', 8, 0.6); puffs(3, e.x, e.y, 50, '#c8b060', 10); shakeBy(3); },
+      summoned: (e) => { const [resin, shine] = bossColor(summonerOf(e.zombieType)); ring(e.x, e.y, 20, 190, resin, 0.7, 9); puffs(18, e.x, e.y, 230, shine, 24); shakeBy(6); },
+      bossAwakes: (e) => { const [resin, shine] = bossColor(e.bossType); ring(e.x, e.y, 20, 360, resin, 1.1, 14); puffs(26, e.x, e.y, 260, shine, 30); shards(24, e.x, e.y, 380, ['#8a9a20', '#c8d850', '#5a6a14'], 15); dots(26, e.x, e.y, 320, resin, 10, 1.1); shake = 12; },
+      bossPhase: (e) => { const [resin, shine, rage] = bossColor(e.bossType); ring(e.x, e.y, 20, 320, e.phase === 3 ? rage : resin, 0.9, 14); flash(e.x, e.y, 200, shine, 0.6); puffs(30, e.x, e.y, 320, shine, 34); shake = 14; },
+      junaRescue: (e) => {
+        flash(e.x, e.y, 170, '#8ad0ff', 0.8);
+        ring(e.x, e.y, 10, 130, '#8ad8ff', 0.8, 9);
+        burst(10, e.x, e.y, 150, () => ({ kind: 'heart', size: between(6, 11), life: between(0.8, 1.3), fall: -40 }));
+        petalBurst(14, e.x, e.y, 190, ['#3d8ae8', '#8ac8ff', '#ffe25a']);
+      },
       exitOpened: (e) => { add({ kind: 'flash', x: e.x, y: e.y, size: 180, life: 1.2, color: '#fff0a0' }); dots(30, e.x, e.y, 180, '#ffe870', 9, 1.2); },
       exitEntered: (e) => dots(20, e.x, e.y, 120, '#fff8c0', 10, 0.8),
       won: () => {
@@ -294,7 +489,7 @@
         }
         case 'swoosh':
           g.lineCap = 'round';
-          for (const [w, c, d] of [[9, '#ffd84a', 1], [3.5, '#ffffff', 1.02]]) {
+          for (const [w, c, d] of [[9, p.color, 1], [3.5, '#ffffff', 1.02]]) {
             g.globalAlpha = fade;
             g.strokeStyle = c;
             g.lineWidth = w * fade + 1;
@@ -314,6 +509,44 @@
           g.fill();
           break;
         }
+        case 'shard': {
+          g.globalAlpha = Math.min(1, fade * 2);
+          const r = p.size * 0.5, c = Math.cos(p.rot) * r, d = Math.sin(p.rot) * r;
+          g.beginPath();
+          g.moveTo(p.x + c * 1.4, p.y + d * 1.4);
+          g.lineTo(p.x - d, p.y + c);
+          g.lineTo(p.x - c, p.y - d);
+          g.lineTo(p.x + d * 0.8, p.y - c * 0.8);
+          g.fillStyle = p.color;
+          g.fill();
+          break;
+        }
+        case 'spark':
+          g.globalAlpha = fade;
+          g.strokeStyle = p.color;
+          g.lineWidth = 3 * fade + 0.5;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.moveTo(p.x, p.y);
+          g.lineTo(p.x - Math.cos(p.rot) * p.size * fade, p.y - Math.sin(p.rot) * p.size * fade);
+          g.stroke();
+          break;
+        // Der Stich prallt ab: kurzer heller Bogen auf der getroffenen Seite.
+        case 'clang':
+          g.globalAlpha = fade;
+          g.strokeStyle = '#ffffff';
+          g.lineWidth = 6 * fade + 1;
+          g.lineCap = 'round';
+          g.beginPath();
+          g.arc(p.x, p.y, p.size + t * 7, p.rot - 0.8, p.rot + 0.8);
+          g.stroke();
+          break;
+        case 'plus':
+          g.globalAlpha = Math.min(1, fade * 2);
+          g.fillStyle = p.color;
+          g.fillRect(p.x - p.size / 2, p.y - p.size / 6, p.size, p.size / 3);
+          g.fillRect(p.x - p.size / 6, p.y - p.size / 2, p.size / 3, p.size);
+          break;
         case 'alert': g.globalAlpha = Math.min(1, fade * 2.5); mark(p.x, p.y, p.size, p.color); break;
         case 'homing': {
           const k = t * t;
@@ -360,29 +593,89 @@
     }
 
     // Weg entlang eines Bachs: zu jedem Stützpunkt die Strecke ab der Quelle.
-    function measure({ points, halfWidth }) {
+    function measure({ points, halfWidth, flow }) {
       const marks = [0];
       for (let i = 1; i < points.length; i++) marks.push(marks[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].y - points[i - 1].y));
-      return { points, halfWidth, marks, length: marks.at(-1) };
+      return { points, halfWidth, flow, marks, length: marks.at(-1) };
+    }
+
+    // Ort auf einem Bach: Strecke ab der Quelle und seitlicher Versatz -1..1.
+    function placeOn({ points, halfWidth, marks }, distance, side) {
+      const i = marks.findIndex((mark) => mark > distance);
+      const a = points[i - 1], b = points[i], len = marks[i] - marks[i - 1];
+      const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, along = distance - marks[i - 1], off = side * halfWidth;
+      return { x: a.x + ux * along - uy * off, y: a.y + uy * along + ux * off, ux, uy };
+    }
+
+    // Kurze Wellenkämme ziehen mit der Strömung, reißendes Wasser zieht längere.
+    function drawCurrent(stream) {
+      const long = 9 + stream.flow * 0.22, gap = 46 - Math.min(16, stream.flow * 0.2);
+      for (let n = 0; n * gap < stream.length; n++) {
+        const { x, y, ux, uy } = placeOn(stream, (n * gap + time * (16 + stream.flow)) % stream.length, Math.sin(n * 7.3) * 0.72);
+        if (!visible(x, y, 30)) continue;
+        g.strokeStyle = 'rgba(225,250,255,' + (0.22 + 0.25 * Math.sin(time * 2 + n * 3)).toFixed(2) + ')';
+        g.beginPath();
+        g.moveTo(x - ux * long, y - uy * long);
+        g.quadraticCurveTo(x - uy * 4, y + ux * 4, x + ux * long, y + uy * long);
+        g.stroke();
+      }
+    }
+
+    // Jeder Ring wächst und vergeht; turn springt danach, damit der nächste woanders beginnt.
+    function rippleBeat(n) {
+      const beat = time * 0.32 + n * 0.37;
+      return { age: beat % 1, turn: Math.floor(beat) * 2.4 + n * 2 };
+    }
+    function drawRipple(x, y, age, r) {
+      if (!visible(x, y, r)) return;
+      g.strokeStyle = 'rgba(225,245,255,' + (0.42 * (1 - age)).toFixed(2) + ')';
+      g.beginPath();
+      g.ellipse(x, y, 4 + age * r, 3 + age * r * 0.8, 0, 0, TAU);
+      g.stroke();
     }
 
     function drawWaterMotion() {
       g.lineCap = 'round';
       g.lineWidth = 2;
-      for (const { points, halfWidth, marks, length } of streams)
-        for (let n = 0; n * 46 < length; n++) {
-          const d = (n * 46 + time * 34) % length;
-          const i = marks.findIndex((mark) => mark > d);
-          const a = points[i - 1], b = points[i], len = marks[i] - marks[i - 1];
-          const ux = (b.x - a.x) / len, uy = (b.y - a.y) / len, along = d - marks[i - 1], side = Math.sin(n * 7.3) * halfWidth * 0.66;
-          const x = a.x + ux * along - uy * side, y = a.y + uy * along + ux * side;
-          if (!visible(x, y, 20)) continue;
-          g.strokeStyle = `rgba(225,250,255,${0.2 + 0.25 * Math.sin(time * 2 + n * 3)})`;
-          g.beginPath();
-          g.moveTo(x - ux * 9, y - uy * 9);
-          g.quadraticCurveTo(x - uy * 4, y + ux * 4, x + ux * 9, y + uy * 9);
-          g.stroke();
+      for (const stream of streams) if (stream.flow > 0) drawCurrent(stream);
+      // Auf stehendem Wasser laufen Ringe.
+      for (const stream of streams)
+        if (stream.flow === 0) for (let n = 0; n * 170 < stream.length; n++) {
+          const beat = rippleBeat(n), { x, y } = placeOn(stream, n * 170, Math.sin(beat.turn) * 0.6);
+          drawRipple(x, y, beat.age, 34);
         }
+      pools.forEach((pool, p) => {
+        for (let i = 0; i < 3; i++) {
+          const { age, turn } = rippleBeat(p * 3 + i);
+          drawRipple(pool.x + Math.cos(turn) * pool.r * 0.5, pool.y + Math.sin(turn) * pool.r * 0.45, age, pool.r * 0.32);
+        }
+      });
+      if (light.glitter) drawGlitter(light.glitter);
+    }
+
+    // Vierzackige Funken blitzen auf den Wellen auf, jeder in seinem eigenen Takt.
+    function drawGlitter(density) {
+      g.fillStyle = '#ffffff';
+      const twinkle = (x, y, n) => {
+        const k = Math.sin(time * 2.6 + n * 5.7);
+        if (k < 0.55 || !visible(x, y, 10)) return;
+        const r = (k - 0.55) * 20;
+        g.globalAlpha = Math.min(1, (k - 0.55) * 3);
+        g.beginPath();
+        for (let i = 0; i < 8; i++) g.lineTo(x + Math.cos(i * 0.7854) * (i % 2 ? r * 0.16 : r), y + Math.sin(i * 0.7854) * (i % 2 ? r * 0.16 : r));
+        g.fill();
+      };
+      for (const stream of streams)
+        for (let n = 0, gap = 24 / density; n * gap < stream.length; n++) {
+          const { x, y } = placeOn(stream, n * gap, Math.sin(n * 12.9) * 0.85);
+          twinkle(x, y, n);
+        }
+      for (const pool of pools)
+        for (let n = 0; n < (pool.r / 5) * density; n++) {
+          const d = pool.r * 0.86 * Math.sqrt((n * 0.618) % 1);
+          twinkle(pool.x + Math.cos(n * 2.4) * d, pool.y + Math.sin(n * 2.4) * d, n);
+        }
+      g.globalAlpha = 1;
     }
 
     function drawHazard(h) {
@@ -413,52 +706,101 @@
       }
     }
 
-    // Angriffsankündigung am Boden: Umriss zeigt die Gefahrenzone, die Füllung die verbleibende Zeit.
-    function drawTelegraph(z) {
-      const k = Math.min(1, z.stateT), r = z.r;
-      const flash = k > 0.75 && Math.sin(time * 40) > 0;
-      const soft = 'rgba(255,60,30,.2)', hard = flash ? 'rgba(255,230,120,.7)' : 'rgba(255,70,30,.48)', edge = flash ? '#fff0a0' : '#ff4a28';
+    /* ---------------- Ankündigungen ---------------- */
+
+    // Farben als [Fläche, Füllung, Rand]
+    const DANGER = ['rgba(255,60,30,.2)', 'rgba(255,70,30,.48)', '#ff4a28'];
+    const THEFT = ['rgba(255,200,30,.22)', 'rgba(255,190,30,.5)', '#ffc020'];
+    const LIGHTNING = ['rgba(240,255,90,.2)', 'rgba(250,255,140,.45)', '#f4ff5a'];
+    const CALL = ['rgba(190,90,240,.12)', 'rgba(190,90,240,.24)', '#d080ff'];
+
+    // Umriss zeigt die Gefahrenzone, die Füllung die verstrichene Zeit. area und filled zeichnen je einen Pfad.
+    function paintDanger(k, area, filled, [soft, hard, edge] = DANGER) {
+      const late = k > 0.75 && Math.sin(time * 40) > 0;
       const shape = (path) => {
         g.beginPath();
         path();
         g.closePath();
       };
-      const paint = (area, filled) => {
-        shape(area);
-        g.fillStyle = soft;
-        g.fill();
-        shape(filled);
-        g.fillStyle = hard;
-        g.fill();
-        shape(area);
-        g.strokeStyle = edge;
-        g.lineWidth = 2.5;
-        g.stroke();
-      };
-      g.save();
-      g.translate(z.x, z.y);
-      g.rotate(z.attackAngle);
-      const a = BG.config.attack;
-      if (z.attackKind === 'bite') {
-        const reach = r + a.biteRange * 0.7 + a.biteLunge * a.biteDur;
-        const sector = (d) => () => { g.moveTo(0, 0); g.arc(0, 0, d, -0.75, 0.75); };
-        paint(sector(reach), sector(reach * k));
-      } else if (z.attackKind === 'charge') {
-        const reach = a.chargeSpeed * a.chargeDur;
-        const lane = (len) => () => { g.moveTo(0, -r); g.lineTo(len, -r); g.lineTo(len + r, 0); g.lineTo(len, r); g.lineTo(0, r); };
-        paint(lane(reach), lane(reach * k));
-        g.strokeStyle = 'rgba(255,240,180,.85)';
+      shape(area);
+      g.fillStyle = soft;
+      g.fill();
+      shape(filled);
+      g.fillStyle = late ? 'rgba(255,230,120,.7)' : hard;
+      g.fill();
+      shape(area);
+      // Dunkler Saum, damit die Zone auch auf hellem Kies und im Mondlicht steht.
+      g.strokeStyle = 'rgba(50,10,0,.4)';
+      g.lineWidth = 5;
+      g.stroke();
+      g.strokeStyle = late ? '#fff0a0' : edge;
+      g.lineWidth = 2.5;
+      g.stroke();
+    }
+
+    const sector = (reach) => () => { g.moveTo(0, 0); g.arc(0, 0, reach, -0.75, 0.75); };
+    const disk = (reach) => () => g.arc(0, 0, reach, 0, TAU);
+
+    // Pfeile laufen die Bahn entlang.
+    function chevrons(from, to, half, speed, gap) {
+      g.strokeStyle = 'rgba(255,240,180,.85)';
+      g.lineWidth = 4;
+      g.lineCap = 'round';
+      g.beginPath();
+      for (let x = from + ((time * speed) % gap); x < to; x += gap) {
+        g.moveTo(x, -half);
+        g.lineTo(x + half * 0.9, 0);
+        g.lineTo(x, half);
+      }
+      g.stroke();
+    }
+
+    // Risse im Boden wachsen mit k.
+    function groundCracks(reach, k) {
+      g.strokeStyle = 'rgba(40,20,6,.85)';
+      g.lineWidth = 3;
+      g.lineCap = 'round';
+      g.beginPath();
+      for (let i = 0; i < 9; i++) {
+        const a = i * 0.698 + 0.2, len = reach * k * (0.75 + 0.25 * Math.sin(i * 5));
+        g.moveTo(Math.cos(a) * 6, Math.sin(a) * 6);
+        g.lineTo(Math.cos(a + 0.16) * len * 0.5, Math.sin(a + 0.16) * len * 0.5);
+        g.lineTo(Math.cos(a - 0.05) * len, Math.sin(a - 0.05) * len);
+      }
+      g.stroke();
+    }
+
+    // Gezeichnet wird im System des Angreifers, x zeigt in Angriffsrichtung.
+    // Bei leap und erupt liegt der Ursprung am angekündigten Ort.
+    const telegraphs = {
+      bite: (z, k) => paintDanger(k, sector(z.reach), sector(z.reach * k)),
+      drain: (z, k) => paintDanger(k, sector(z.reach), sector(z.reach * k), THEFT),
+      combo(z, k) {
+        paintDanger(k, sector(z.reach), sector(z.reach * k));
+        // Drei Bögen: Es folgen drei Stiche.
+        g.lineCap = 'round';
         g.lineWidth = 4;
-        for (let x = 40 + ((time * 160) % 60); x < reach - 20; x += 60) {
+        for (let i = 1; i <= 3; i++) {
+          g.strokeStyle = k * 3 > i - 0.4 ? '#ffffff' : 'rgba(255,240,200,.45)';
           g.beginPath();
-          g.moveTo(x, -r * 0.5);
-          g.lineTo(x + 14, 0);
-          g.lineTo(x, r * 0.5);
+          g.arc(0, 0, z.reach * (0.4 + i * 0.17), -0.4, 0.4);
           g.stroke();
         }
-      } else if (z.attackKind === 'spit') {
-        const fan = z.type === 'queen' ? a.queenFans[z.phase] : a.spitFan;
-        for (const off of fan) {
+      },
+      charge(z, k) {
+        const r = z.r, lane = (len) => () => { g.moveTo(0, -r); g.lineTo(len, -r); g.lineTo(len + r, 0); g.lineTo(len, r); g.lineTo(0, r); };
+        paintDanger(k, lane(z.reach), lane(z.reach * k));
+        chevrons(40, z.reach - 20, r * 0.5, 160, 60);
+      },
+      // Schmaler und viel länger als der Rammstoß, die Pfeile rasen.
+      dart(z, k) {
+        const r = z.r, lane = (len) => () => { g.moveTo(0, -r); g.lineTo(len, -r * 0.8); g.lineTo(len + r * 2, 0); g.lineTo(len, r * 0.8); g.lineTo(0, r); };
+        paintDanger(k, lane(z.reach), lane(z.reach * k));
+        chevrons(30, z.reach, r * 0.45, 620, 88);
+      },
+      spit(z, k) {
+        const r = z.r, late = k > 0.75 && Math.sin(time * 40) > 0;
+        for (const off of z.fan) {
           g.save();
           g.rotate(off);
           g.setLineDash([12, 10]);
@@ -467,9 +809,9 @@
           g.lineWidth = 7;
           g.beginPath();
           g.moveTo(r, 0);
-          g.lineTo(a.spitMax, 0);
+          g.lineTo(z.reach, 0);
           g.stroke();
-          g.strokeStyle = flash ? '#ffffff' : '#d8ff40';
+          g.strokeStyle = late ? '#ffffff' : '#d8ff40';
           g.lineWidth = 3.5;
           g.stroke();
           g.setLineDash([]);
@@ -477,10 +819,82 @@
           ellipse(g, r * 1.4, 0, 3 + 6 * k, 3 + 6 * k, '#e8ff70');
           g.restore();
         }
-      } else if (z.attackKind === 'burst') {
-        const circle = (d) => () => g.arc(0, 0, d, 0, TAU);
-        paint(circle(a.burstReach), circle(a.burstReach * k));
-      } else throw new Error('Unbekannte Angriffsart: ' + z.attackKind);
+      },
+      burst: (z, k) => paintDanger(k, disk(z.reach), disk(z.reach * k)),
+      // Ein Ring zieht sich um die Landestelle zusammen.
+      leap(z, k) {
+        paintDanger(k, disk(z.reach), disk(z.reach * k));
+        g.strokeStyle = 'rgba(230,248,255,.9)';
+        g.lineWidth = 3;
+        g.beginPath();
+        g.arc(0, 0, z.reach * (1.9 - 0.9 * k), 0, TAU);
+        g.stroke();
+        ellipse(g, 0, 0, z.r * 0.9 * k, z.r * 0.6 * k, 'rgba(20,20,10,.35)');
+      },
+      erupt(z, k) {
+        const shake = Math.sin(time * 60) * 2 * k;
+        g.translate(shake, 0);
+        paintDanger(k, disk(z.reach), disk(z.reach * k), ['rgba(120,70,30,.35)', DANGER[1], DANGER[2]]);
+        groundCracks(z.reach * 0.95, k);
+      },
+      // Strahlen sammeln sich nach innen, dann blitzt es.
+      flash(z, k) {
+        paintDanger(k, disk(z.reach), disk(z.reach * k), LIGHTNING);
+        g.strokeStyle = 'rgba(255,255,220,.75)';
+        g.lineWidth = 2.5;
+        g.lineCap = 'round';
+        g.beginPath();
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU + time * 1.4, d = z.reach * (1 - ((time * 1.8 + i * 0.37) % 1) * 0.75);
+          g.moveTo(Math.cos(a) * d, Math.sin(a) * d);
+          g.lineTo(Math.cos(a) * (d - 12), Math.sin(a) * (d - 12));
+        }
+        g.stroke();
+        glow(g, 0, 0, z.r * (1.5 + k * 2), '#f0ff80', 0.35 + k * 0.5);
+      },
+      // Ruft Gefolge: ungefährlich, deshalb violett statt rot.
+      summon(z, k) {
+        paintDanger(0, disk(z.reach), disk(z.reach * k), CALL);
+        g.strokeStyle = '#f0c8ff';
+        g.lineWidth = 3;
+        for (let i = 0; i < 3; i++) {
+          const u = (time * 0.9 + i / 3) % 1;
+          g.globalAlpha = 1 - u;
+          g.beginPath();
+          g.arc(0, 0, z.r + (z.reach * 1.5 - z.r) * u, 0, TAU);
+          g.stroke();
+        }
+        g.globalAlpha = 1;
+      },
+      // Die Amme weckt: ein Band zum Gelähmten, an dem sich das Kreuz füllt.
+      tend(z, k) {
+        const patient = zombieById(z.patientId);
+        if (!patient) return;
+        const len = Math.hypot(patient.x - z.x, patient.y - z.y);
+        g.rotate(Math.atan2(patient.y - z.y, patient.x - z.x) - z.attackAngle);
+        g.strokeStyle = 'rgba(226,150,255,.85)';
+        g.lineWidth = 3 + 3 * k;
+        g.setLineDash([4, 11]);
+        g.lineCap = 'round';
+        g.lineDashOffset = -time * 80;
+        g.beginPath();
+        g.moveTo(z.r, 0);
+        g.lineTo(len, 0);
+        g.stroke();
+        g.setLineDash([]);
+        glow(g, len, 0, patient.r * (1.6 + k), '#d880ff', 0.3 + 0.4 * k);
+      },
+    };
+
+    function drawTelegraph(z) {
+      const draw = telegraphs[z.attackKind];
+      if (!draw) throw new Error('Unbekannte Angriffsart: ' + z.attackKind);
+      g.save();
+      if (z.targetX === null) {
+        g.translate(z.x, z.y);
+        g.rotate(z.attackAngle);
+      } else g.translate(z.targetX, z.targetY);
+      draw(z, z.airborne ? 1 : Math.min(1, z.stateT));
       g.restore();
     }
 
@@ -509,13 +923,18 @@
       g.globalAlpha = 1;
     }
 
+    const projectileColors = {
+      resin: { glow: '#b8f020', trail: 'rgba(120,150,20,.7)', rim: '#3a4a08', core: '#c8f030' },
+      honeyShot: { glow: '#ffc030', trail: 'rgba(230,150,20,.7)', rim: '#7a4206', core: '#ffc428' },
+    };
     function drawProjectile(p) {
-      if (p.kind !== 'resin') throw new Error('Unbekanntes Geschoss: ' + p.kind);
+      const c = projectileColors[p.kind];
+      if (!c) throw new Error('Unbekanntes Geschoss: ' + p.kind);
       const a = Math.atan2(p.vy, p.vx);
-      glow(g, p.x, p.y, p.r * 4, '#b8f020', 0.8);
-      for (let i = 4; i >= 1; i--) ellipse(g, p.x - Math.cos(a) * i * p.r * 0.9, p.y - Math.sin(a) * i * p.r * 0.9, p.r * (1 - i * 0.17), p.r * (1 - i * 0.17), 'rgba(120,150,20,.7)');
-      ellipse(g, p.x, p.y, p.r * 1.35, p.r * 1.05, '#3a4a08', a);
-      ellipse(g, p.x, p.y, p.r * 1.1, p.r * 0.85, '#c8f030', a);
+      glow(g, p.x, p.y, p.r * 4, c.glow, 0.8);
+      for (let i = 4; i >= 1; i--) ellipse(g, p.x - Math.cos(a) * i * p.r * 0.9, p.y - Math.sin(a) * i * p.r * 0.9, p.r * (1 - i * 0.17), p.r * (1 - i * 0.17), c.trail);
+      ellipse(g, p.x, p.y, p.r * 1.35, p.r * 1.05, c.rim, a);
+      ellipse(g, p.x, p.y, p.r * 1.1, p.r * 0.85, c.core, a);
       ellipse(g, p.x - p.r * 0.3, p.y - p.r * 0.3, p.r * 0.3, p.r * 0.25, '#ffffe0');
     }
 
@@ -620,10 +1039,9 @@
 
     function drawNpc(n) {
       if (n.name === 'letter') return drawLetter(n);
-      const look = n.name === 'resident' ? n.look : n.name;
       const sway = n.working ? Math.sin(time * 9 + n.id) * 0.3 : Math.sin(time * 1.3 + n.id) * 0.12;
       if (n.working) drawFreshWax(n);
-      art.drawBee(g, { x: n.x, y: n.y, angle: n.angle + sway, scale: n.r / (n.name === 'queen' ? QUEEN_R : n.name === 'resident' ? BEE_R + 3 : BEE_R), look, wingT: time });
+      drawInsect(g, { x: n.x, y: n.y, angle: n.angle + sway, scale: insectScale(n.look, n.r), look: n.look, wingT: time + n.id * 0.13 });
     }
 
     // Goldene Krümel vor dem Kopf: Hier entsteht gerade eine Wabe.
@@ -657,39 +1075,166 @@
     }
 
     function drawZombie(z) {
-      if (z.dormant) {
-        // Im Harz festgeklebt: die Flügel stehen, nur der Körper zappelt.
-        const rr = art.rng(5);
-        for (const [dx, dy, k] of [[0, 4, 1.9], [-18, 12, 0.9], [20, -6, 0.7]]) {
-          ellipse(g, z.x + dx, z.y + dy, z.r * k, z.r * k * 0.72, 'rgba(110,130,20,.8)', rr());
-          ellipse(g, z.x + dx - z.r * k * 0.25, z.y + dy - z.r * k * 0.2, z.r * k * 0.45, z.r * k * 0.2, 'rgba(230,255,120,.6)', -0.4);
+      noteFading(z);
+      if (z.buried) return drawMound(z);
+      if (z.dormant) drawResinPuddle(z);
+      const look = 'zombie:' + z.type;
+      const lift = z.airborne ? Math.sin(Math.min(1, z.stateT) * Math.PI) * 78 : 0;
+      // Verblasst bleibt nur ein Schimmer: Hier ist gerade nichts zu treffen.
+      g.globalAlpha = z.faded ? 0.16 + 0.06 * Math.sin(time * 9) : 1;
+      drawInsect(g, {
+        x: z.x, y: z.y, angle: z.angle + (z.dormant ? Math.sin(time * 6) * 0.08 : 0), scale: insectScale(look, z.r), look,
+        wingT: z.dormant ? 0 : time + z.x * 0.003, state: z.state, stateT: z.stateT, overlay: false, shadow: !z.dormant && !z.faded,
+        armored: z.armored, shelled: z.shelled, lift,
+      });
+      g.globalAlpha = 1;
+      if (z.dormant && z.boss) drawResinShell(z);
+      if (z.faded) return;
+      if (z.armored && !z.boss && z.state !== 'wander') drawArmorEdge(z);
+      if (z.slow > 0 && z.state !== 'paralyzed') for (let i = 0; i < 4; i++) ellipse(g, z.x + Math.cos(time * 2 + i * 1.6) * z.r, z.y + Math.sin(time * 2 + i * 1.6) * z.r, 3, 3, '#ffd830');
+      if (z.boss && !z.dormant) {
+        const [, shine, rage] = bossColor(z.type);
+        glow(g, z.x, z.y, z.r * (2 + z.phase * 0.5), z.phase === 3 ? rage : shine, 0.18 + 0.06 * z.phase + Math.sin(time * 4) * 0.05);
+      }
+    }
+
+    // Verschwinden und Auftauchen haben kein eigenes Ereignis.
+    function noteFading(z) {
+      if (z.faded === faded.has(z.id)) return;
+      if (z.faded) faded.add(z.id);
+      else faded.delete(z.id);
+      puffs(7, z.x, z.y, 70, '#e8f0a0', 15);
+      ring(z.x, z.y, z.faded ? z.r * 2 : 4, z.faded ? 4 : z.r * 2.4, '#f4ffb0', 0.3, 4);
+    }
+
+    // Schmaler Glanz vor dem Kopf: Von hier prallen Stiche ab.
+    function drawArmorEdge(z) {
+      g.lineCap = 'round';
+      for (const [w, color] of [[5, 'rgba(40,40,70,.28)'], [2, 'rgba(230,238,255,' + (0.5 + 0.2 * Math.sin(time * 5)).toFixed(2) + ')']]) {
+        g.strokeStyle = color;
+        g.lineWidth = w;
+        g.beginPath();
+        g.arc(z.x, z.y, z.r * 1.95, z.angle - 0.85, z.angle + 0.85);
+        g.stroke();
+      }
+    }
+
+    // Unterwegs unter der Erde: ein wandernder Hügel mit Krumen und einer Furche dahinter.
+    function drawMound(z) {
+      const speed = Math.hypot(z.vx, z.vy), a = speed > 5 ? Math.atan2(z.vy, z.vx) : z.angle;
+      const back = (d, side = 0) => [z.x - Math.cos(a) * d - Math.sin(a) * side, z.y - Math.sin(a) * d + Math.cos(a) * side];
+      if (z.state !== 'windup') for (let i = 5; i >= 1; i--) ellipse(g, ...back(i * 13, Math.sin(i * 2.1 + time * 3) * 3), 13 - i * 1.4, 8 - i * 0.8, 'rgba(72,46,24,' + (0.5 - i * 0.08).toFixed(2) + ')', a);
+      ellipse(g, z.x + 2, z.y + 5, 25, 18, 'rgba(30,18,8,.4)');
+      ellipse(g, z.x, z.y, 23, 17, '#5a3c22');
+      ellipse(g, z.x - 2, z.y - 3, 18, 12, '#80592f');
+      ellipse(g, z.x - 5, z.y - 6, 9, 5, '#a87c48');
+      for (let i = 0; i < 8; i++) {
+        const turn = i * 0.785, hop = Math.abs(Math.sin(time * 13 + i * 1.9)) * 7;
+        ellipse(g, z.x + Math.cos(turn) * 22, z.y + Math.sin(turn) * 15 - hop, 4, 3.2, SOIL[i % 4], turn);
+      }
+    }
+
+    // Im Harz festgeklebt: die Flügel stehen, nur der Körper zappelt.
+    function drawResinPuddle(z) {
+      const rr = art.rng(5);
+      for (const [dx, dy, k] of [[0, 4, 1.9], [-18, 12, 0.9], [20, -6, 0.7]]) {
+        ellipse(g, z.x + dx, z.y + dy, z.r * k, z.r * k * 0.72, 'rgba(110,130,20,.8)', rr());
+        ellipse(g, z.x + dx - z.r * k * 0.25, z.y + dy - z.r * k * 0.2, z.r * k * 0.45, z.r * k * 0.2, 'rgba(230,255,120,.6)', -0.4);
+      }
+    }
+
+    // Unter der Harzkuppel sieht man, dass der Endgegner schläft und noch nicht zu stechen ist.
+    function drawResinShell({ x, y, r, type }) {
+      const breath = 1 + Math.sin(time * 1.6) * 0.02, long = r * (type === 'queen' ? 2.15 : 2.6), high = r * (type === 'queen' ? 1.7 : 2.2);
+      ellipse(g, x, y, long * breath, high * breath, 'rgba(120,140,20,.42)');
+      ellipse(g, x, y, long * 0.84 * breath, high * 0.82 * breath, 'rgba(190,200,60,.22)');
+      ellipse(g, x - long * 0.37, y - high * 0.5, r * 0.6, r * 0.2, 'rgba(250,255,190,.6)', -0.45);
+      ellipse(g, x + long * 0.5, y + high * 0.44, r * 0.3, r * 0.12, 'rgba(250,255,190,.35)', -0.45);
+    }
+
+    /* ---------------- Nela ---------------- */
+
+    function drawPlayer(p) {
+      // Ein Lichtschein hebt Nela von allen anderen Bienen ab.
+      glow(g, p.x, p.y, p.r * 3.4, '#fff4a0', 0.3);
+      if (p.gathering) glow(g, p.x, p.y, 46 + Math.sin(time * 8) * 6, '#ffd830', 0.45);
+      if (p.glide > 0) drawGlideWings(p);
+      if (p.ram) drawRam(p);
+      // Blinken zeigt die Unverwundbarkeit nach einem Treffer.
+      g.globalAlpha = p.invuln > 0 && p.state !== 'dash' && Math.sin(time * 34) < 0 ? 0.45 : 1;
+      drawInsect(g, { x: p.x, y: p.y, angle: p.angle, scale: p.r / BEE_R, look: 'nela', wingT: time, state: p.state, stateT: p.stateT, overlay: false });
+      g.globalAlpha = 1;
+      if (p.shield > 0) drawShield(p);
+    }
+
+    // Libellenflug: vier lange Schwingen aus Licht und ein Kielwasser. Kurz vor dem Ende flackern sie.
+    function drawGlideWings(p) {
+      if (p.glide < 0.6 && Math.sin(time * 30) < 0) return;
+      const speed = Math.hypot(p.vx, p.vy);
+      g.save();
+      g.translate(p.x, p.y);
+      if (speed > 60) {
+        g.lineCap = 'round';
+        g.lineWidth = 3;
+        const back = Math.atan2(p.vy, p.vx) + Math.PI;
+        for (let i = -2; i <= 2; i++) {
+          const len = 40 + 26 * Math.sin(time * 21 + i * 2), ox = -Math.sin(back) * i * 8, oy = Math.cos(back) * i * 8;
+          g.strokeStyle = 'rgba(190,248,255,' + (0.5 - Math.abs(i) * 0.12).toFixed(2) + ')';
+          g.beginPath();
+          g.moveTo(ox + Math.cos(back) * 24, oy + Math.sin(back) * 24);
+          g.lineTo(ox + Math.cos(back) * (24 + len), oy + Math.sin(back) * (24 + len));
+          g.stroke();
         }
       }
-      art.drawBee(g, {
-        x: z.x, y: z.y, angle: z.angle + (z.dormant ? Math.sin(time * 6) * 0.08 : 0), scale: zombieScale(z), look: 'zombie:' + z.type,
-        wingT: z.dormant ? 0 : time + z.x * 0.003, state: z.state, stateT: z.stateT, overlay: false, shadow: !z.dormant,
-      });
-      if (z.dormant && z.type === 'queen') drawResinShell(z);
-      if (z.slow > 0 && z.state !== 'paralyzed') for (let i = 0; i < 4; i++) ellipse(g, z.x + Math.cos(time * 2 + i * 1.6) * z.r, z.y + Math.sin(time * 2 + i * 1.6) * z.r, 3, 3, '#ffd830');
-      if (z.type === 'queen') glow(g, z.x, z.y, z.r * (2 + z.phase * 0.5), z.phase === 3 ? '#ff4060' : '#a040e0', 0.18 + 0.06 * z.phase + Math.sin(time * 4) * 0.05);
+      g.rotate(p.angle);
+      const beat = Math.sin(time * 40) * 0.12;
+      for (const side of [-1, 1])
+        for (const [x, a, len] of [[6, 1.25, 50], [-2, 1.8, 44]]) leaf(g, x, side * 5, side * (a + beat), len, 12, 'rgba(150,240,255,.62)');
+      g.restore();
     }
 
-    // Unter der Harzkuppel sieht man, dass die Königin schläft und noch nicht zu stechen ist.
-    function drawResinShell({ x, y, r }) {
-      const breath = 1 + Math.sin(time * 1.6) * 0.02;
-      ellipse(g, x, y, r * 2.15 * breath, r * 1.7 * breath, 'rgba(120,140,20,.42)');
-      ellipse(g, x, y, r * 1.8 * breath, r * 1.4 * breath, 'rgba(190,200,60,.22)');
-      ellipse(g, x - r * 0.8, y - r * 0.85, r * 0.6, r * 0.2, 'rgba(250,255,190,.6)', -0.45);
-      ellipse(g, x + r * 1.1, y + r * 0.75, r * 0.3, r * 0.12, 'rgba(250,255,190,.35)', -0.45);
+    // Rammstich: ein goldener Keil vor dem Kopf.
+    function drawRam(p) {
+      g.save();
+      g.translate(p.x, p.y);
+      g.rotate(p.angle);
+      for (const [len, wide, color] of [[58, 30, 'rgba(255,170,40,.45)'], [46, 19, 'rgba(255,220,110,.7)'], [36, 9, 'rgba(255,255,230,.9)']]) {
+        g.beginPath();
+        g.moveTo(len, 0);
+        g.quadraticCurveTo(12, -wide * 0.7, -30, -wide);
+        g.quadraticCurveTo(-8, 0, -30, wide);
+        g.quadraticCurveTo(12, wide * 0.7, len, 0);
+        g.fillStyle = color;
+        g.fill();
+      }
+      g.restore();
     }
 
-    function crownImage(theme, sick, variant, size) {
+    // Käferpanzer: je abfangbarem Treffer ein Paar Deckflügel, die um Nela kreisen. Vor dem Ablauf blinken sie.
+    function drawShield(p) {
+      if (p.shieldT < 1 && Math.sin(time * 26) < 0) return;
+      const plates = p.shield * 2;
+      g.lineCap = 'round';
+      for (let i = 0; i < plates; i++) {
+        const a = time * 1.7 + (i / plates) * TAU, half = (Math.PI / plates) * 0.72;
+        for (const [r, w, color] of [[29, 11, '#3a1808'], [29, 8, '#a8501f'], [31, 2.4, '#ffc890']]) {
+          g.strokeStyle = color;
+          g.lineWidth = w;
+          g.beginPath();
+          g.arc(p.x, p.y, r, a - half, a + half);
+          g.stroke();
+        }
+      }
+      glow(g, p.x, p.y, 44, '#ffa850', 0.22);
+    }
+
+    function crownImage(theme, kind, variant, size) {
       const px = Math.round(size * groundRes);
-      const key = theme + sick + variant + ':' + px;
+      const key = theme + kind + variant + ':' + px;
       let image = crownCache.get(key);
       if (!image) {
         image = art.canvas(px, px);
-        image.getContext('2d').drawImage(art.crownSprite(theme, sick, variant), 0, 0, px, px);
+        image.getContext('2d').drawImage(art.crownSprite(theme, kind, variant), 0, 0, px, px);
         crownCache.set(key, image);
       }
       return image;
@@ -713,8 +1258,8 @@
         const variant = o.seed % 3;
         const sick = o.kind === 'sickTree';
         const healed = sick ? o.healed : 0;
-        const place = (theme, ill, strength) => {
-          const image = crownImage(theme, ill, variant, size);
+        const place = (theme, kind, strength) => {
+          const image = crownImage(theme, kind, variant, size);
           g.save();
           const m = g.getTransform();
           g.setTransform(1, 0, 0, 1, 0, 0);
@@ -723,9 +1268,9 @@
           g.drawImage(image, Math.round((o.x - size / 2 + sway) * k + m.e), Math.round((o.y - size / 2) * k + m.f), side, side);
           g.restore();
         };
-        if (healed < 1) place(world.theme, sick, alpha * (1 - healed));
+        if (healed < 1) place(world.theme, o.kind, alpha * (1 - healed));
         if (healed > 0) {
-          place('meadow', false, alpha * healed);
+          place('meadow', 'tree', alpha * healed);
           for (let i = 0; i < 9; i++) {
             const a = i * 2.4, d = o.crownR * (0.2 + (i % 4) * 0.2);
             art.drawPlant(g, { x: o.x + Math.cos(a) * d + sway, y: o.y + Math.sin(a) * d, scale: 0.6 * healed, species: i % 2 ? 'daisy' : 'rose' });
@@ -747,19 +1292,40 @@
       g.fill();
     }
 
+    function drawZombieStatus(z) {
+      // Das Ausrufezeichen steht dort, wo es gefährlich wird.
+      const spot = z.targetX === null || z.state !== 'windup' ? z : { x: z.targetX, y: z.targetY };
+      if (z.state === 'windup') mark(spot.x, spot.y - (spot === z ? z.r + 30 : z.reach + 16), 22 + Math.sin(time * 18) * 3, z.attackKind === 'tend' || z.attackKind === 'summon' ? '#eab0ff' : '#ffdc30');
+      if (z.buried || z.faded || z.airborne) return;
+      if (z.state === 'paralyzed') art.drawStatus(g, { x: z.x, y: z.y, scale: statusScale(z), state: z.state, stateT: z.stateT, wingT: time });
+      else if (z.defense < z.maxDefense) bar(z.x, z.y - z.r - 18, Math.max(30, z.r * 2), z.defense / z.maxDefense, z.shelled ? '#c4ccd8' : '#c890ff');
+      if (z.shelled) drawShieldSign(z.x, z.y - z.r - 32);
+    }
+
+    function drawShieldSign(x, y) {
+      g.beginPath();
+      g.moveTo(x - 8, y - 8);
+      g.lineTo(x + 8, y - 8);
+      g.quadraticCurveTo(x + 9, y + 5, x, y + 10);
+      g.quadraticCurveTo(x - 9, y + 5, x - 8, y - 8);
+      g.fillStyle = '#e4ecf8';
+      g.fill();
+      g.strokeStyle = '#3a3050';
+      g.lineWidth = 2.5;
+      g.stroke();
+    }
+
+    // Beim Fest stehen alle Geretteten da, dort wären Blasen über jedem Kopf nur Lärm.
+    const beckons = (n) => !n.talked && n.name !== 'letter' && n.name !== 'resident' && n.dialogId !== 'guest';
+
     function drawStatusLayer() {
-      for (const z of world.zombies) {
-        const scale = zombieScale(z);
-        if (z.state === 'paralyzed') art.drawStatus(g, { x: z.x, y: z.y, scale, state: z.state, stateT: z.stateT, wingT: time });
-        else if (z.defense < z.maxDefense) bar(z.x, z.y - z.r - 18, Math.max(30, z.r * 2), z.defense / z.maxDefense, '#c890ff');
-        if (z.state === 'windup') mark(z.x, z.y - z.r - 30, 22 + Math.sin(time * 18) * 3, '#ffdc30');
-      }
+      for (const z of world.zombies) drawZombieStatus(z);
       const h = world.helper;
       if (h) {
         art.drawStatus(g, { x: h.x, y: h.y, scale: h.r / BEE_R, state: h.state, wingT: time });
         if (h.hp < h.maxHp) bar(h.x, h.y - h.r - 18, 30, h.hp / h.maxHp, '#6ac0ff');
       }
-      for (const n of world.npcs) if (!n.talked && n.name !== 'letter' && n.name !== 'resident') drawBubble(n.x, n.y - n.r - 30 + Math.sin(time * 3) * 2, '…', '#5a3a10');
+      for (const n of world.npcs) if (beckons(n) && n.id !== world.interactTarget?.id) drawBubble(n.x, n.y - n.r - 30 + Math.sin(time * 3) * 2, '…', '#5a3a10');
       const t = world.interactTarget;
       // Durch den Ausgang fliegt man hindurch, dort gibt es nichts anzusprechen.
       if (t && t.kind !== 'exit') {
@@ -768,32 +1334,84 @@
         g.setLineDash([9, 8]);
         g.lineDashOffset = -time * 30;
         g.beginPath();
-        g.arc(t.x, t.y, 32, 0, TAU);
+        const partner = world.npcs.find((n) => n.id === t.id), r = Math.max(32, partner.r * 1.9);
+        g.arc(t.x, t.y, r, 0, TAU);
         g.stroke();
         g.setLineDash([]);
-        drawBubble(t.x, t.y - 58 + Math.sin(time * 4) * 2, 'E', '#a85a00');
+        // Mit dem Finger gibt es keine Taste E, dort trägt der Knopf der Hülle die Beschriftung.
+        drawBubble(t.x, t.y - r - 26 + Math.sin(time * 4) * 2, touch ? '…' : 'E', '#a85a00');
       }
     }
 
     /* ---------------- Licht und Wetter ---------------- */
 
-    function drawDarkness(ox, oy) {
+    function drawVeil(ox, oy) {
       const k = s * dpr;
       g.setTransform(1, 0, 0, 1, 0, 0);
-      const x = Math.round(world.player.x * k - ox - lantern.width / 2), y = Math.round(world.player.y * k - oy - lantern.height / 2);
+      const x = Math.round(world.player.x * k - ox - veil.width / 2), y = Math.round(world.player.y * k - oy - veil.height / 2);
       const sx = Math.max(0, -x), sy = Math.max(0, -y);
-      const sw = Math.min(lantern.width - sx, canvas.width), sh = Math.min(lantern.height - sy, canvas.height);
-      g.drawImage(lantern, sx, sy, sw, sh, x + sx, y + sy, sw, sh);
+      const sw = Math.min(veil.width - sx, canvas.width), sh = Math.min(veil.height - sy, canvas.height);
+      g.drawImage(veil, sx, sy, sw, sh, x + sx, y + sy, sw, sh);
       g.setTransform(k, 0, 0, k, -ox, -oy);
+    }
+
+    // Was im zerstörten Nest von selbst leuchtet.
+    function drawNestLights() {
       for (const o of world.obstacles) if (o.kind === 'combIntact') glow(g, o.x, o.y, o.r * 4, '#ffb830', 0.4 + Math.sin(time * 2) * 0.08);
       for (const n of world.npcs) glow(g, n.x, n.y, 80, '#ffd060', 0.3);
       if (world.exit?.open) glow(g, world.exit.x, world.exit.y, 220, '#fff0a0', 0.5);
     }
 
+    // Kopiert ein Bild in Gerätepixeln an eine Stelle der Welt, ohne es zu skalieren.
+    function placeImage(image, x, y, strength) {
+      const m = g.getTransform();
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = strength;
+      g.drawImage(image, Math.round(x * m.a + m.e), Math.round(y * m.d + m.f));
+      g.globalAlpha = 1;
+      g.setTransform(m);
+    }
+
+    // Strahlen stehen fest in der Welt und atmen langsam, als zögen darüber Wolken.
+    function drawShafts() {
+      const stepX = 430, stepY = 560;
+      g.globalCompositeOperation = 'lighter';
+      for (let row = Math.floor((top - SHAFT.h) / stepY); row * stepY < top + viewH; row++)
+        for (let col = Math.floor((left - SHAFT.w) / stepX); col * stepX < left + viewW; col++) {
+          const n = Math.abs(row * 7 + col * 13);
+          // Lücken lassen, sonst wirkt der Wald wie ein Gitter.
+          if (n % 3 === 0) continue;
+          const strength = 0.62 + 0.38 * Math.sin(time * 0.35 + n * 1.7);
+          placeImage(shaft, col * stepX + (n % 5) * 34, row * stepY + (n % 4) * 60, strength);
+        }
+      g.globalCompositeOperation = 'source-over';
+    }
+
+    function drawFog() {
+      const count = light.fog[2], wide = viewW + FOG.w * 2, high = viewH + FOG.h * 2;
+      for (let i = 0; i < count; i++) {
+        const drift = 9 + (i % 3) * 6;
+        const x = left - FOG.w + wrap(i * 487 + time * drift - left, wide), y = top - FOG.h + wrap(i * 311 + Math.sin(time * 0.2 + i) * 30 - top, high);
+        if (visible(x + FOG.w / 2, y + FOG.h / 2, FOG.w / 2)) placeImage(fogBank, x, y, 0.75 + 0.25 * Math.sin(time * 0.5 + i * 2));
+      }
+    }
+
+    // Irrlichter tanzen über dem Moor, weit genug weg von jeder Laterne eines Gegners.
+    function drawWillOWisps() {
+      for (let i = 0; i < 14; i++) {
+        const x = (i * 677) % world.width + Math.sin(time * 0.5 + i * 2) * 60, y = (i * 431) % world.height + Math.cos(time * 0.4 + i) * 46;
+        if (!visible(x, y, 40)) continue;
+        const pulse = 0.5 + 0.5 * Math.sin(time * 1.7 + i * 1.3);
+        glow(g, x, y, 26, i % 2 ? '#8af0e0' : '#c8f8a0', 0.25 + 0.45 * pulse);
+        ellipse(g, x, y, 2, 2, 'rgba(250,255,230,' + (0.4 + 0.6 * pulse).toFixed(2) + ')');
+      }
+    }
+
+    const wrap = (v, size) => ((v % size) + size) % size;
+
     function drawAtmosphere() {
       const theme = world.theme;
       const ambient = art.palette(theme).ambient;
-      const wrap = (v, size) => ((v % size) + size) % size;
       motes.forEach((m, i) => {
         const fall = ambient === 'leaves' ? 26 : ambient === 'spores' ? -14 : ambient === 'dust' ? 6 : -5;
         const x = left - 40 + wrap(m.x + time * 9 + Math.sin(time + m.phase) * 22 - left, viewW + 80);
@@ -805,7 +1423,7 @@
       });
 
       // Schmetterlinge in heiteren Gegenden
-      if (sunny.includes(theme))
+      if (light.clouds)
         for (let i = 0; i < 5; i++) {
           const x = ((i * 617 + Math.sin(time * 0.3 + i) * 240 + time * 14) % world.width), y = ((i * 389) % world.height) + Math.sin(time * 0.7 + i * 2) * 120;
           if (!visible(x, y, 20)) continue;
@@ -861,16 +1479,33 @@
       }
     }
 
+    // Der Punkt am Bildrand in Richtung eines Wesens außerhalb.
+    function edgePoint(z) {
+      const dx = z.x - camX, dy = z.y - camY;
+      const k = Math.min((viewW / 2 - 34) / Math.abs(dx), (viewH / 2 - 34) / Math.abs(dy));
+      return { x: camX + dx * k, y: camY + dy * k, angle: Math.atan2(dy, dx) };
+    }
+
+    // Auf kleinen Bildschirmen beginnt mancher Angriff außerhalb: Am Rand warnt dann ein Ausrufezeichen.
+    const RANGED = ['spit', 'charge', 'dart', 'leap', 'erupt', 'burst'];
+    function drawEdgeWarnings() {
+      for (const z of world.zombies) {
+        if (z.state !== 'windup' || !RANGED.includes(z.attackKind) || visible(z.x, z.y, 0)) continue;
+        const { x, y } = edgePoint(z);
+        glow(g, x, y, 30, '#ff5030', 0.6 + 0.3 * Math.sin(time * 18));
+        mark(x, y, 26, '#ffdc30');
+      }
+    }
+
     // Die letzten Zombies sollen niemand suchen müssen.
     function drawCompass() {
       if (world.kind !== 'level' || world.zombiesLeft > 3) return;
       for (const z of world.zombies) {
         if (z.dormant || visible(z.x, z.y, z.r)) continue;
-        const dx = z.x - camX, dy = z.y - camY;
-        const k = Math.min((viewW / 2 - 34) / Math.abs(dx), (viewH / 2 - 34) / Math.abs(dy));
+        const { x, y, angle } = edgePoint(z);
         g.save();
-        g.translate(camX + dx * k, camY + dy * k);
-        g.rotate(Math.atan2(dy, dx));
+        g.translate(x, y);
+        g.rotate(angle);
         const d = Math.sin(time * 6) * 4;
         g.beginPath();
         g.moveTo(18 + d, 0);
@@ -887,7 +1522,9 @@
       }
     }
 
-    function frame(current, { dt, cameraShake = true, events = current.events }) {
+    // touch: Hinweise nennen keine Tasten
+    function frame(current, { dt, cameraShake = true, events = current.events, touch: byFinger = false }) {
+      touch = byFinger;
       if (current !== world) reset(current);
       time += dt;
       for (const e of events) {
@@ -915,7 +1552,7 @@
 
       drawWaterMotion();
       for (const h of world.hazards) drawHazard(h);
-      for (const z of world.zombies) if (z.state === 'windup') drawTelegraph(z);
+      for (const z of world.zombies) if (z.state === 'windup' || z.airborne) drawTelegraph(z);
       if (world.exit) drawExit(world.exit);
       for (const o of world.obstacles) if (o.kind === 'combIntact') glow(g, o.x, o.y, o.r * (2.6 + Math.sin(time * 2.4) * 0.3), '#ffd050', 0.5);
       for (const f of world.flowers) if (visible(f.x, f.y, 50)) drawFlower(f);
@@ -924,24 +1561,22 @@
       for (const n of world.npcs) drawNpc(n);
       for (const z of world.zombies) if (visible(z.x, z.y, z.r * 4)) drawZombie(z);
       const h = world.helper;
-      if (h) art.drawBee(g, { x: h.x, y: h.y, angle: h.angle, scale: h.r / BEE_R, look: 'juna', wingT: time + 0.4, state: h.state, overlay: false });
-      const p = world.player;
-      // Ein Lichtschein hebt Nela von allen anderen Bienen ab.
-      glow(g, p.x, p.y, p.r * 3.4, '#fff4a0', 0.3);
-      if (p.gathering) glow(g, p.x, p.y, 46 + Math.sin(time * 8) * 6, '#ffd830', 0.45);
-      // Blinken zeigt die Unverwundbarkeit nach einem Treffer.
-      g.globalAlpha = p.invuln > 0 && p.state !== 'dash' && Math.sin(time * 34) < 0 ? 0.45 : 1;
-      art.drawBee(g, { x: p.x, y: p.y, angle: p.angle, scale: p.r / BEE_R, look: 'nela', wingT: time, state: p.state, stateT: p.stateT, overlay: false });
-      g.globalAlpha = 1;
+      if (h) drawInsect(g, { x: h.x, y: h.y, angle: h.angle, scale: h.r / BEE_R, look: 'juna', wingT: time + 0.4, state: h.state, overlay: false });
+      drawPlayer(world.player);
       for (const q of world.projectiles) drawProjectile(q);
       for (const c of world.clouds) drawCloud(c);
       drawCrowns();
+      if (shaft) drawShafts();
       drawAtmosphere();
-      if (world.kind === 'nestRuined') drawDarkness(ox, oy);
+      if (fogBank) drawFog();
+      if (veil) drawVeil(ox, oy);
+      if (light.lights) drawWillOWisps();
+      if (world.kind === 'nestRuined') drawNestLights();
       for (const q of particles) drawParticle(q);
       drawStatusLayer();
       drawWeather();
       drawCompass();
+      drawEdgeWarnings();
 
       g.setTransform(1, 0, 0, 1, 0, 0);
       drawStrips(vignette);

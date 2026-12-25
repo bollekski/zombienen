@@ -1,4 +1,5 @@
-// Zeichenbibliothek: Bienen, Pflanzen, Landschaft und die gemalten Szenen.
+// Zeichenbibliothek: Grundformen, Bienen, Pflanzen, Hindernisse, Kronen und die gemalten Szenen.
+// Böden liegen in art-ground.js, Karten in art-map.js. Beide nehmen ihre Werkzeuge aus BG.art.
 (() => {
   const BG = (globalThis.BG ??= {});
   const TAU = Math.PI * 2;
@@ -36,18 +37,22 @@
   }
 
   // Unregelmäßiger weicher Umriss statt eines Kreises.
-  function blobPath(g, x, y, r, rand, wobble = 0.22, n = 11, squash = 1) {
+  function blobPath(g, x, y, r, rand, wobble, n, squash) {
+    g.beginPath();
+    traceBlob(g, x, y, r, rand, wobble, n, squash);
+  }
+  // Hängt den Umriss an einen Pfad an, damit mehrere Flecken zu einer Fläche verschmelzen.
+  function traceBlob(path, x, y, r, rand, wobble = 0.22, n = 11, squash = 1) {
     const pts = [];
     for (let i = 0; i < n; i++) {
       const a = (i / n) * TAU;
       const d = r * (1 + (rand() - 0.5) * 2 * wobble);
       pts.push([x + Math.cos(a) * d, y + Math.sin(a) * d * squash]);
     }
-    g.beginPath();
     const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2];
-    g.moveTo(...mid(pts[n - 1], pts[0]));
-    for (let i = 0; i < n; i++) g.quadraticCurveTo(...pts[i], ...mid(pts[i], pts[(i + 1) % n]));
-    g.closePath();
+    path.moveTo(...mid(pts[n - 1], pts[0]));
+    for (let i = 0; i < n; i++) path.quadraticCurveTo(...pts[i], ...mid(pts[i], pts[(i + 1) % n]));
+    path.closePath();
   }
   function blob(g, x, y, r, rand, fill, wobble, n, squash) {
     blobPath(g, x, y, r, rand, wobble, n, squash);
@@ -117,23 +122,42 @@
 
   /* ---------------- Paletten ---------------- */
 
+  // Je Thema: Laub von dunkel nach hell, dichter Rand, Schwebeteilchen, bei Bedarf Fels, Schlamm und Harz.
+  // Die Farben des Bodens stehen in den Rezepten in art-ground.js.
   const base = {
-    ground: ['#8fbf4f', '#77ad45'], patches: ['#b5d862', '#5f9a3e', '#cfe070'], blades: ['#5c9437', '#a8d060', '#4a8233', '#c4de74'],
-    leaves: ['#2f6b32', '#43873a', '#62a544', '#8cc456'], specks: ['#fff6d8', '#ffd94a', '#f3a7c0'], ambient: 'pollen', edge: '#3c7433',
+    leaves: ['#2f6b32', '#43873a', '#62a544', '#8cc456'], edge: '#3c7433', ambient: 'pollen',
+    rock: ['#dcdccf', '#98998e', '#55584f'], mud: ['#3a2c1c', '#5a4630', '#c8c0a8'], resin: '#d8861c', lichen: '#6f9a3a',
   };
+  const outdoors = (o) => ({ ...base, ...o });
   const palettes = {
     meadow: base,
-    daisies: { ...base, ground: ['#9cc95a', '#80b64c'], patches: ['#c3e26c', '#6fa846', '#e2ea82'], specks: ['#ffffff', '#ffffff', '#ffd94a', '#b9a8f0'] },
-    brambles: { ...base, ground: ['#78a548', '#5f8f3d'], patches: ['#95b955', '#486f31', '#a8a04f'], edge: '#2c5429' },
-    hazel: { ...base, ground: ['#98b04c', '#7c9a40'], patches: ['#c2c062', '#5f7f34', '#b09450'], leaves: ['#4a6b28', '#688a30', '#8fa83c', '#bcc552'], ambient: 'leaves' },
-    edge: { ...base, ground: ['#86ae48', '#5d7f3a'], patches: ['#aac85a', '#45662f', '#8a7a3e'], edge: '#27492a', ambient: 'leaves' },
-    forest: { ground: ['#5c6b36', '#47552f'], patches: ['#7d8a3e', '#39452a', '#7a5f34'], blades: ['#4f6b2c', '#768c3a', '#3c5526', '#8c9a44'], leaves: ['#1f4a2b', '#2d6134', '#437c3a', '#6a9c46'], litter: ['#a06a2c', '#8a5524', '#b88a3a', '#6e4a24'], specks: ['#e8d9a0'], ambient: 'leaves', edge: '#1d3b23' },
-    brook: { ...base, ground: ['#80b556', '#63a04a'], patches: ['#a8d66c', '#468a45', '#8fcf8a'], specks: ['#ffffff', '#ffe36a', '#bcd4ff'] },
-    sickgrove: { ground: ['#6d6a4e', '#514d45'], patches: ['#7f7a4a', '#3f3350', '#6b4a70'], blades: ['#6a6a3c', '#8a8450', '#55486a', '#7c6a80'], leaves: ['#35304a', '#4b4060', '#655a5e', '#817a52'], litter: ['#6a5448', '#56425c', '#7a6a40'], specks: ['#b58adf', '#c8e06a'], ambient: 'spores', edge: '#2a2338' },
-    rain: { ground: ['#4f7a56', '#3b6050'], patches: ['#68916a', '#2e4c48', '#587a74'], blades: ['#3d6a48', '#6f9a66', '#2f5540', '#87ac80'], leaves: ['#193a34', '#285044', '#3a6a52', '#56885f'], specks: ['#c9dce8'], ambient: 'rain', edge: '#16302c' },
-    returning: { ...base, ground: ['#a8a84c', '#7f873f'], patches: ['#d8bc58', '#5e6434', '#8a5f78'], blades: ['#7a8a32', '#c8c060', '#65722e', '#e0c868'], leaves: ['#33502a', '#4f6e30', '#7a8a36', '#b0a444'], ambient: 'pollen' },
-    nestRuined: { nest: true, floor: '#4a2f18', wall: '#6b4520', cell: '#2a180c', rim: '#8a5c26', honey: '#c98a1c', ambient: 'dust', ground: ['#2b1a0e', '#1c1008'], leaves: ['#35251a'], edge: '#140b05' },
-    nestRestored: { nest: true, floor: '#d99a2e', wall: '#f0b640', cell: '#f5c552', rim: '#ffe49a', honey: '#ffc62e', ambient: 'sparkle', ground: ['#e8aa36', '#c58420'], leaves: ['#c8861e'], edge: '#8a5612' },
+    daisies: outdoors({ leaves: ['#3a7a34', '#54963e', '#78b44a', '#a8d260'], edge: '#4a863a' }),
+    brambles: outdoors({ leaves: ['#26502a', '#386a32', '#55863c', '#7ca44c'], edge: '#233f22' }),
+    hazel: outdoors({ leaves: ['#4a6b28', '#688a30', '#8fa83c', '#bcc552'], edge: '#4c5e28', ambient: 'leaves', rock: ['#eadfc4', '#b8a684', '#6e5f46'] }),
+    edge: outdoors({ leaves: ['#35602a', '#4f7c30', '#78963a', '#b0a848'], edge: '#27492a', ambient: 'leaves' }),
+    forest: outdoors({ leaves: ['#1f4a2b', '#2d6134', '#437c3a', '#6a9c46'], edge: '#2c3420', ambient: 'leaves' }),
+    brook: outdoors({ leaves: ['#2a6a44', '#3e8650', '#62a65c', '#96c878'], edge: '#2f6a46' }),
+    sickgrove: outdoors({ leaves: ['#35304a', '#4b4060', '#655a5e', '#817a52'], edge: '#2a2338', ambient: 'spores', rock: ['#b8b0c0', '#7c7488', '#443c54'], lichen: '#8a6aa8' }),
+    rain: outdoors({ leaves: ['#193a34', '#285044', '#3a6a52', '#56885f'], edge: '#16302c', ambient: 'rain', mud: ['#2a251e', '#3e382e', '#a8c0d0'], rock: ['#a8b4b8', '#6c787c', '#384246'] }),
+    returning: outdoors({ leaves: ['#4a4a22', '#6a662a', '#928a36', '#c4b04c'], edge: '#4c4420', rock: ['#eadcb8', '#ae9a74', '#665640'] }),
+    oldOaks: outdoors({ leaves: ['#2c4a22', '#44682a', '#658a34', '#9aae4a'], edge: '#24381a', ambient: 'leaves' }),
+    mushroomDell: outdoors({ leaves: ['#1f3d30', '#2f5a3e', '#4a7c4c', '#7ca663'], edge: '#152a22' }),
+    fallenGiant: outdoors({ leaves: ['#2a5030', '#3f7038', '#639444', '#a0bc58'], edge: '#2c2a18' }),
+    stagThrone: outdoors({ leaves: ['#6a3418', '#9a5420', '#c47e2a', '#e0ac48'], edge: '#3c2412', ambient: 'leaves' }),
+    pebbleBank: outdoors({ leaves: ['#2f6b4a', '#46885a', '#6cab6a', '#a4cf80'], edge: '#3a6658', rock: ['#eef2f2', '#a4b0b6', '#59666e'] }),
+    reedMaze: outdoors({ leaves: ['#4a5a24', '#6a7a30', '#8f9a44', '#c0bc68'], edge: '#37421c' }),
+    rapids: outdoors({ leaves: ['#1e4a40', '#2f6450', '#4c8660', '#7eac78'], edge: '#1e3238', rock: ['#a8bac4', '#647884', '#2c3a44'], lichen: '#8aa850' }),
+    lilyCourt: outdoors({ leaves: ['#2a6a50', '#3f8a60', '#6cb078', '#b0d890'], edge: '#2c5e4c', rock: ['#fff4e0', '#cbbfa8', '#7e7464'] }),
+    needleFloor: outdoors({ leaves: ['#173a2c', '#255038', '#3a6c44', '#64905a'], edge: '#182c20', ambient: 'dust' }),
+    resinSlope: outdoors({ leaves: ['#1c4034', '#2c5a42', '#447850', '#74a068'], edge: '#2a3028', rock: ['#d4ccc4', '#8e8680', '#474240'], lichen: '#a8a04a' }),
+    barkMines: outdoors({ leaves: ['#1f3c28', '#305636', '#4c7444', '#7a9858'], edge: '#3a2414', ambient: 'dust' }),
+    waspCastle: outdoors({ leaves: ['#24382c', '#3a5440', '#567454', '#869a70'], edge: '#3c3a34', ambient: 'dust' }),
+    cottonField: outdoors({ leaves: ['#4a5c3a', '#66784a', '#8a9a5c', '#b8be84'], edge: '#4c4438', mud: ['#33231c', '#4c352a', '#b8a898'] }),
+    sunkenPath: outdoors({ leaves: ['#2e4030', '#445a3c', '#62784a', '#8e9c62'], edge: '#17160f', ambient: 'dust', mud: ['#120f0a', '#2c2a20', '#9cb0a0'] }),
+    foggyPools: outdoors({ leaves: ['#1c3f40', '#2e5a56', '#4a7c70', '#80a690'], edge: '#14302f' }),
+    moonPond: outdoors({ leaves: ['#1c2a50', '#2c4068', '#466088', '#86a2c0'], edge: '#101a38', ambient: 'sparkle', rock: ['#c0d0ec', '#6a7ca4', '#303c60'], mud: ['#0e1428', '#1c2440', '#90a8d8'], lichen: '#6a88b0' }),
+    nestRuined: { nest: true, floor: '#4a2f18', wall: '#6b4520', cell: '#2a180c', rim: '#8a5c26', honey: '#c98a1c', ambient: 'dust', leaves: ['#35251a'], edge: '#140b05' },
+    nestRestored: { nest: true, floor: '#d99a2e', wall: '#f0b640', cell: '#f5c552', rim: '#ffe49a', honey: '#ffc62e', ambient: 'sparkle', leaves: ['#c8861e'], edge: '#8a5612' },
   };
   function palette(theme) {
     const p = palettes[theme];
@@ -170,6 +194,18 @@
   residentAccents.forEach((accent, i) => {
     looks['resident' + i] = bee({ extra: 'cap', accent, body: ['#f6b81f', '#e8a830', '#ffca3a'][i % 3], abdomen: [-12, 13 + (i % 3), 10 + (i % 2)] });
   });
+  looks['zombie:nurse'] = zombie({ body: '#b0a890', light: '#dcd6c4', stripe: '#6a4a80', fuzz: '#d8d0dc', abdomen: [-11, 12, 10.5], wingLen: 26, ragged: 1, extra: 'bonnet' });
+  // Geheilt behält jede Biene Statur und Eigenart, aber Farbe und heile Flügel kehren zurück.
+  const healedLooks = {
+    shuffler: { body: '#f0b030', abdomen: [-11, 12.5, 12], extra: 'cap', accent: '#c8a060' },
+    runner: { body: '#ffd040', abdomen: [-13, 15, 7], thorax: 7, headR: 6.4, wingLen: 27, extra: 'tuft' },
+    nurse: { body: '#f8d890', light: '#fff4d4', fuzz: '#ffffff', abdomen: [-11, 12, 10.5], wingLen: 26, extra: 'bonnet' },
+    spitter: { body: '#d8c040', fuzz: '#c8e070', abdomen: [-14, 15, 13], extra: 'cap', accent: '#8ac850' },
+    drone: { body: '#e09a28', stripe: '#3a2010', abdomen: [-13, 15, 14], thorax: 11.5, headR: 9, wingLen: 22, extra: 'cap', accent: '#6a8ab8' },
+    splitter: { body: '#f0a848', abdomen: [-13, 13.5, 12], extra: 'cap', accent: '#c880d8' },
+    queen: looks.queen,
+  };
+  for (const [type, look] of Object.entries(healedLooks)) looks['healed:' + type] = bee(look);
   function lookOf(name) {
     const l = looks[name];
     if (!l) throw new Error('Unbekanntes Aussehen: ' + name);
@@ -349,6 +385,12 @@
     if (e === 'thistle') for (let i = 0; i < 9; i++) leaf(g, 8, 0, Math.PI - 1 + i * 0.25, 9 + rand() * 4, 1.4, i % 2 ? '#c46ae0' : '#e29af0', false);
     if (e === 'dew') { ellipse(g, 6, -3, 2, 2, 'rgba(220,245,255,.95)'); ellipse(g, 1, 4, 1.6, 1.6, 'rgba(220,245,255,.95)'); }
     if (e === 'cap') leaf(g, 17, 0, Math.PI, 13, 6, l.accent);
+    if (e === 'bonnet') {
+      ellipse(g, 13, 0, 5.5, 7.5, '#f4f0f4');
+      g.fillStyle = l.zombie ? '#a050c0' : '#e86a6a';
+      g.fillRect(11.8, -3.6, 2.4, 7.2);
+      g.fillRect(9.4, -1.2, 7.2, 2.4);
+    }
     if (e === 'hunch') {
       ellipse(g, -1, -7, 8, 6.5, radial(g, -3, -9, 10, [[0, '#a892bc'], [1, '#56406c']]));
       leaf(g, -2, -8, -2.5, 13, 4, '#7a6a2c');
@@ -579,6 +621,39 @@
   }
   const disc = (g, r, light, dark) => ellipse(g, 0, 0, r, r, radial(g, -r * 0.35, -r * 0.35, r * 1.6, [[0, light], [1, dark]]));
 
+  function acorn(g, x, y, k) {
+    ellipse(g, x + 0.8, y + 1.4, 3.6 * k, 4.6 * k, 'rgba(30,20,5,.3)');
+    ellipse(g, x, y + 1.2 * k, 3.2 * k, 4.2 * k, radial(g, x - 1, y, 6 * k, [[0, '#f0c060'], [1, '#8a5418']]));
+    ellipse(g, x, y - 1.8 * k, 3.7 * k, 2.6 * k, '#6e4c22');
+  }
+
+  // Eichenblatt mit runden Lappen, anders als alle übrigen Blätter schon am Umriss zu erkennen.
+  function oakLeaf(g, x, y, angle, len, color) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(angle);
+    g.scale(len / 20, len / 20);
+    g.beginPath();
+    g.ellipse(10, 0, 9.5, 2.7, 0, 0, TAU);
+    for (const [lx, out, r] of [[5, 2.6, 2.3], [10, 3.9, 2.9], [15, 2.8, 2.5]])
+      for (const s of [-1, 1]) {
+        const tilt = s * 0.95;
+        g.moveTo(lx + Math.cos(tilt) * r * 1.5, s * out + Math.sin(tilt) * r * 1.5);
+        g.ellipse(lx, s * out, r * 1.5, r * 0.82, tilt, 0, TAU);
+      }
+    g.moveTo(21, 0);
+    g.ellipse(18, 0, 3, 2.8, 0, 0, TAU);
+    g.fillStyle = color;
+    g.fill();
+    g.strokeStyle = 'rgba(255,250,210,.4)';
+    g.lineWidth = 0.8;
+    g.beginPath();
+    g.moveTo(-2, 0); g.lineTo(18, 0);
+    for (const vx of [5, 10]) { g.moveTo(vx, 0); g.lineTo(vx + 2.5, -3.4); g.moveTo(vx, 0); g.lineTo(vx + 2.5, 3.4); }
+    g.stroke();
+    g.restore();
+  }
+
   const heads = {
     daisy(g) { petals(g, 14, 11, 2.6, '#f4f0e6', '#ffffff'); disc(g, 4.2, '#ffe25a', '#d08a10'); },
     poppy(g) {
@@ -689,6 +764,108 @@
       }
       disc(g, 2.2, '#ffc0c8', '#b02050');
     },
+    oakling(g) {
+      // Ein Sämling: gelappte Blätter im Kreis, in der Mitte die Eichel.
+      for (let k = 0; k < 2; k++)
+        for (let i = 0; i < 5 - k; i++) oakLeaf(g, 0, 0, (i / (5 - k)) * TAU + k * 0.5, 19 - k * 6, k ? '#a8cc4a' : '#6a9c34');
+      acorn(g, 1, 0, 1.15);
+    },
+    clover(g) {
+      for (let i = 0; i < 5; i++) {
+        const a = (i / 5) * TAU + 0.2, x = Math.cos(a) * 12, y = Math.sin(a) * 11;
+        for (let k = 0; k < 3; k++) {
+          const b = a + (k - 1) * 1.6;
+          ellipse(g, x + Math.cos(b) * 3.6, y + Math.sin(b) * 3.6, 4, 3.2, k % 2 ? '#4fa03c' : '#62b448', b);
+          ellipse(g, x + Math.cos(b) * 3.8, y + Math.sin(b) * 3.8, 1.8, 0.8, 'rgba(230,255,190,.6)', b + 1.57);
+        }
+      }
+      for (let k = 0; k < 3; k++) petals(g, 13 - k * 3, 9.5 - k * 2.6, 2.1, ['#d85a98', '#ee7eb4', '#ffb4d6'][k], ['#f490c0', '#ffb0d2', '#fff0f8'][k], k * 0.3);
+    },
+    waterlily(g) {
+      for (const [x, y, r, turn] of [[-6, 7, 12, 1], [9, -5, 11, 4]]) {
+        g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, turn + 0.3, turn + TAU - 0.3); g.closePath();
+        g.fillStyle = '#3f8a4a'; g.fill();
+        g.strokeStyle = '#8cc468'; g.lineWidth = 1.2; g.stroke();
+      }
+      petals(g, 9, 14, 4.2, '#f49ac0', '#ffd8e8');
+      petals(g, 8, 10, 3.6, '#ffd0e2', '#ffffff', 0.35);
+      disc(g, 3.6, '#fff08a', '#e0a020');
+    },
+    iris(g) {
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * TAU + 0.5;
+        ellipse(g, Math.cos(a) * 8, Math.sin(a) * 8, 7.6, 5.2, '#5a48c0', a);
+        ellipse(g, Math.cos(a) * 8.6, Math.sin(a) * 8.6, 5.4, 3.4, '#8674e4', a);
+        leaf(g, Math.cos(a) * 2, Math.sin(a) * 2, a, 9, 1.8, '#ffd83a', false);
+      }
+      petals(g, 3, 9, 3.4, '#a898f4', '#d8d0ff', 1.55);
+      disc(g, 2, '#fff0a0', '#c89020');
+    },
+    thistle(g) {
+      for (let i = 0; i < 9; i++) leaf(g, 0, 0, (i / 9) * TAU, i % 2 ? 17 : 13, 2.6, i % 2 ? '#7a9a78' : '#5c7e60', false);
+      disc(g, 7.4, '#9ab07a', '#4a6240');
+      for (let i = 0; i < 26; i++) leaf(g, 0, 0, i * 2.4, 5 + (i % 4) * 1.7, 0.9, ['#b83ad0', '#d868e8', '#f0a0ff'][i % 3], false);
+    },
+    heather(g) {
+      const rand = rng(19);
+      for (let i = 0; i < 11; i++) {
+        const a = (i / 11) * TAU, len = 11 + rand() * 7;
+        for (let d = 3; d < len; d += 2.3) {
+          const s = Math.sin(d * 2) * 1.6;
+          ellipse(g, Math.cos(a) * d - Math.sin(a) * s, Math.sin(a) * d + Math.cos(a) * s, 2.1, 1.6, ['#a83a80', '#cc5c9e', '#ee94c4'][Math.floor(rand() * 3)], a);
+        }
+      }
+    },
+    cottongrass(g) {
+      for (const [x, y, r] of [[-9, 5, 6.6], [8, 7, 6], [2, -8, 7.8], [-3, 14, 4.8], [13, -5, 5]]) {
+        g.strokeStyle = '#7a7a40'; g.lineWidth = 1.2;
+        g.beginPath(); g.moveTo(0, 2); g.lineTo(x, y); g.stroke();
+        for (let i = 0; i < 12; i++) leaf(g, x, y, (i / 12) * TAU, r * (1 + (i % 3) * 0.14), r * 0.3, i % 2 ? '#ffffff' : '#ece8e0', false);
+        ellipse(g, x, y, r * 0.62, r * 0.6, '#ffffff');
+        ellipse(g, x + 1, y + 1.2, r * 0.26, r * 0.22, '#d8ccb0');
+      }
+    },
+    orchid(g) {
+      for (const [x, y, k] of [[-8, 6, 0.72], [9, 4, 0.72], [0, -5, 1]]) {
+        g.save(); g.translate(x, y); g.scale(k, k);
+        petals(g, 3, 10, 3, '#8a3ac0', '#c890f0', -1.57);
+        for (const s of [-1, 1]) ellipse(g, s * 5, 0, 5.4, 4.2, '#b860dc', s * 0.4);
+        ellipse(g, 0, 5, 5.2, 5.8, '#f4d8ff');
+        for (let i = 0; i < 5; i++) ellipse(g, (i - 2) * 1.5, 5 + (i % 2) * 2, 0.8, 0.8, '#8a1a90');
+        disc(g, 1.8, '#ffe860', '#d08010');
+        g.restore();
+      }
+    },
+    oakGiant(g) {
+      for (let k = 0; k < 3; k++)
+        for (let i = 0; i < 9 - k * 2; i++) oakLeaf(g, 0, 0, (i / (9 - k * 2)) * TAU + k * 0.4, 43 - k * 10, ['#4c7c2a', '#7aa838', '#c8b03e'][k]);
+      for (let i = 0; i < 5; i++) acorn(g, Math.cos(i * 1.257) * 15, Math.sin(i * 1.257) * 15, 1.5);
+      disc(g, 6.5, '#ffe28a', '#a8701c');
+    },
+    lilyGiant(g) {
+      ellipse(g, 0, 0, 41, 40, '#2f7a4c');
+      ellipse(g, -1, -1, 37, 36, '#4c9e5a');
+      for (let i = 0; i < 12; i++) leaf(g, 0, 0, (i / 12) * TAU, 37, 1.2, 'rgba(200,240,170,.5)', false);
+      petals(g, 13, 34, 8, '#e878ac', '#ffc4dc');
+      petals(g, 11, 26, 7, '#f8a8cc', '#ffe8f2', 0.25);
+      petals(g, 8, 17, 5.4, '#ffdcea', '#ffffff', 0.1);
+      disc(g, 8, '#fff6a0', '#e8a020');
+      for (let i = 0; i < 14; i++) ellipse(g, Math.cos(i * 0.45) * 8.5, Math.sin(i * 0.45) * 8.5, 1.5, 1.5, '#ffb830');
+    },
+    thistleGiant(g) {
+      for (let i = 0; i < 14; i++) leaf(g, 0, 0, (i / 14) * TAU, i % 2 ? 43 : 34, 6, i % 2 ? '#6c9070' : '#4c7256');
+      disc(g, 23, '#a8bc84', '#3f5a3c');
+      for (let i = 0; i < 36; i++) { const a = (i / 36) * TAU; leaf(g, Math.cos(a) * 18, Math.sin(a) * 18, a, 9, 1.5, '#e0e8b8', false); }
+      for (let i = 0; i < 110; i++) leaf(g, 0, 0, i * 2.4, 10 + (i % 7) * 2.1, 1.2, ['#9a2cc0', '#c04ae0', '#e88cff', '#ffc4ff'][i % 4], false);
+    },
+    moonflowerGiant(g) {
+      ellipse(g, 0, 0, 44, 44, radial(g, 0, 0, 44, [[0, 'rgba(210,225,255,.75)'], [1, 'rgba(160,190,255,0)']]));
+      petals(g, 9, 41, 9, '#8ea4e8', '#d4e0ff');
+      petals(g, 9, 32, 8, '#c8d4ff', '#ffffff', 0.35);
+      petals(g, 9, 19, 4.6, '#eef2ff', '#ffffff', 0.1);
+      disc(g, 8.5, '#fffce0', '#b8b4f0');
+      for (let i = 0; i < 9; i++) star(g, Math.cos(i * 0.7) * 14, Math.sin(i * 0.7) * 14, 2.4, '#fff8c0', i);
+    },
     sunflowerGiant(g) {
       petals(g, 18, 34, 6.5, '#e89a0a', '#ffc41a');
       petals(g, 18, 28, 5.5, '#ffd01e', '#ffec6a', 0.175);
@@ -701,12 +878,17 @@
   };
 
   const plantCache = new Map();
-  const PR = 1.4, PS = 112;
+  const PS = 112;
+  const isGiant = (species) => species.endsWith('Giant');
+  // Endgegner blühen mehrfach vergrößert und brauchen feinere Bilder.
+  const sharpness = (species) => (isGiant(species) ? 3 : 1.4);
+  // Diese Arten füllen ihren Platz allein, von den übrigen stehen drei Blüten beisammen.
+  const SOLITARY = ['lavender', 'fern', 'bluebell', 'mushroomflower', 'foxglove', 'oakling', 'clover', 'waterlily', 'heather', 'cottongrass', 'orchid'];
 
   function paintPlant(g, species, growth) {
     const head = heads[species];
     if (!head) throw new Error('Unbekannte Pflanze: ' + species);
-    const giant = species === 'sunflowerGiant';
+    const giant = isGiant(species);
     const rand = rng(hash(species));
     const stem = ease(growth / 0.55), bloom = pop((growth - 0.4) / 0.6);
     const n = giant ? 9 : 6, reach = giant ? 40 : 18;
@@ -719,7 +901,7 @@
       if (growth > 0.15) ellipse(g, 0, 0, 5 * stem, 5 * stem, '#8cc44a');
       return;
     }
-    const spots = giant || species === 'lavender' || species === 'fern' || species === 'bluebell' || species === 'mushroomflower' || species === 'foxglove'
+    const spots = giant || SOLITARY.includes(species)
       ? [[0, 0, 1]]
       : [[-7, 5, 0.66], [9, 2, 0.58], [0, -6, 1]];
     for (const [x, y, s] of spots) {
@@ -742,9 +924,10 @@
     else {
       let s = plantCache.get(species);
       if (!s) {
-        s = canvas(PS * PR, PS * PR);
+        const sharp = sharpness(species);
+        s = canvas(PS * sharp, PS * sharp);
         const sg = s.getContext('2d');
-        sg.scale(PR, PR);
+        sg.scale(sharp, sharp);
         sg.translate(PS / 2, PS / 2);
         paintPlant(sg, species, 1);
         plantCache.set(species, s);
@@ -777,8 +960,106 @@
     g.stroke();
   };
 
+  // Jeder Maler bekommt (g, hindernis, palette, zufall, nachbarn). Mit den Nachbarn richten sich Stämme und Wurzeln aus.
   const painters = {
     tree: (g, o, p, rand) => trunk(g, o, rand, '#6a4422', '#9a6c38'),
+    pine: (g, o, p, rand) => {
+      for (let i = 0; i < 40; i++) {
+        const a = rand() * TAU, d = o.r * (1 + rand() * 1.1);
+        leaf(g, o.x + Math.cos(a) * d, o.y + Math.sin(a) * d, rand() * TAU, 9, 1, i % 2 ? '#a8703c' : '#7c4c28', false);
+      }
+      trunk(g, o, rand, '#5a2e1c', '#a8623c');
+      for (let i = 0; i < 9; i++) {
+        const a = rand() * TAU, d = o.r * rand() * 0.75;
+        blob(g, o.x + Math.cos(a) * d, o.y + Math.sin(a) * d, o.r * 0.24, rand, i % 2 ? '#c07c50' : '#7a4028', 0.3, 7);
+      }
+    },
+    rock: (g, o, p, rand) => {
+      const n = 9, turn = rand() * TAU;
+      const rim = Array.from({ length: n }, (_, i) => {
+        const a = turn + (i / n) * TAU, d = o.r * (0.98 + rand() * 0.22);
+        return { x: o.x + Math.cos(a) * d, y: o.y + Math.sin(a) * d };
+      });
+      const top = rim.map((q) => ({ x: o.x - o.r * 0.12 + (q.x - o.x) * 0.56, y: o.y - o.r * 0.16 + (q.y - o.y) * 0.54 }));
+      ellipse(g, o.x + o.r * 0.22, o.y + o.r * 0.3, o.r * 1.14, o.r * 1.04, 'rgba(10,15,20,.36)');
+      rim.forEach((q, i) => {
+        const next = (i + 1) % n;
+        // Jede Flanke bekommt ihr Licht nach ihrer Richtung, die Sonne steht links oben.
+        const facing = Math.atan2((q.y + rim[next].y) / 2 - o.y, (q.x + rim[next].x) / 2 - o.x);
+        const light = clamp(0.5 - Math.cos(facing - Math.PI / 4) * 0.5 + (rand() - 0.5) * 0.16);
+        polygon(g, [q, rim[next], top[next], top[i]], light > 0.5 ? mix(p.rock[1], p.rock[0], light * 2 - 1) : mix(p.rock[2], p.rock[1], light * 2));
+      });
+      polygon(g, top, mix(p.rock[1], p.rock[0], 0.62));
+      g.strokeStyle = rgba(p.rock[2], 0.55);
+      g.lineWidth = 1.5;
+      g.beginPath();
+      g.moveTo(top[1].x, top[1].y);
+      g.lineTo(o.x + (rand() - 0.5) * o.r * 0.5, o.y + (rand() - 0.5) * o.r * 0.4);
+      g.lineTo(top[5].x, top[5].y);
+      g.stroke();
+      for (let i = 0; i < 10; i++) ellipse(g, o.x + (rand() - 0.6) * o.r, o.y + (rand() - 0.7) * o.r * 0.9, 1.6 + rand() * 4, 1.4 + rand() * 2.6, rgba(p.lichen, 0.6), rand() * 3);
+    },
+    reed: (g, o, p, rand) => {
+      softSpot(g, o.x + 4, o.y + 10, o.r * 1.1, '#0f1905', 0.4);
+      const stalks = Array.from({ length: 24 }, () => ({ x: (rand() - 0.5) * o.r * 1.7, y: (rand() - 0.5) * o.r * 1.4 })).sort((a, b) => a.y - b.y);
+      stalks.forEach(({ x, y }, i) => {
+        const lean = x * 0.35 + (rand() - 0.5) * 12, len = 26 + rand() * 20;
+        leaf(g, o.x + x, o.y + y + 12, Math.atan2(-len, lean), len, 2.6, p.leaves[1 + (i % 3)], false);
+        if (i % 4) return;
+        g.strokeStyle = p.leaves[0];
+        g.lineWidth = 1.5;
+        g.beginPath(); g.moveTo(o.x + x, o.y + y + 12); g.lineTo(o.x + x + lean * 0.5, o.y + y - len * 0.75); g.stroke();
+        ellipse(g, o.x + x + lean * 0.5, o.y + y - len * 0.75, 3, 7.5, '#6a3c1c');
+        ellipse(g, o.x + x + lean * 0.5 - 0.9, o.y + y - len * 0.8, 0.9, 4.6, '#b07a44');
+      });
+    },
+    mushroom: (g, o, p, rand) => {
+      const [light, body, dark] = [['#ff9a74', '#d8402c', '#86181c'], ['#f4c88c', '#b8743a', '#6a3a1c'], ['#fff0d0', '#dcb888', '#94683c']][o.seed % 3];
+      const small = rand() * TAU;
+      for (const [x, y, r] of [[o.x + Math.cos(small) * o.r * 0.95, o.y + Math.sin(small) * o.r * 0.85, o.r * 0.42], [o.x, o.y, o.r * 1.08]]) {
+        ellipse(g, x + r * 0.2, y + r * 0.32, r * 1.05, r * 0.98, 'rgba(10,15,5,.4)');
+        blob(g, x, y, r, rand, dark, 0.05, 14);
+        blob(g, x - r * 0.04, y - r * 0.05, r * 0.93, rand, radial(g, x - r * 0.4, y - r * 0.45, r * 1.7, [[0, light], [0.45, body], [1, dark]]), 0.05, 14);
+        for (let i = 0; i < 10; i++) {
+          const a = i * 2.4, d = r * Math.sqrt(i / 10) * 0.82;
+          blob(g, x + Math.cos(a) * d, y + Math.sin(a) * d, r * (0.08 + rand() * 0.07), rand, 'rgba(255,248,228,.92)', 0.2, 7);
+        }
+        ellipse(g, x - r * 0.4, y - r * 0.5, r * 0.28, r * 0.13, 'rgba(255,255,255,.4)', -0.7);
+      }
+    },
+    tussock: (g, o, p, rand) => {
+      ellipse(g, o.x + 5, o.y + 8, o.r * 1.15, o.r, 'rgba(10,15,5,.34)');
+      blob(g, o.x, o.y, o.r * 0.95, rand, p.leaves[0], 0.14, 12);
+      for (let i = 0; i < 90; i++) {
+        const a = rand() * TAU, d = o.r * rand() * 0.55, len = o.r * (0.55 + rand() * 0.5);
+        const light = clamp(0.5 - Math.cos(a - Math.PI / 4) * 0.35 + rand() * 0.3);
+        leaf(g, o.x + Math.cos(a) * d, o.y + Math.sin(a) * d, a + (rand() - 0.5) * 0.5, len, 1.9, p.leaves[1 + Math.min(2, Math.floor(light * 3))], false);
+      }
+    },
+    root: (g, o, p, rand, neighbours) => {
+      const angle = rootAngle(o, neighbours, rand);
+      const reach = o.r * 1.75, bend = (rand() - 0.5) * o.r * 0.8;
+      g.save();
+      g.translate(o.x, o.y);
+      g.rotate(angle);
+      g.lineCap = 'round';
+      const arm = (dx, dy, wide, color) => {
+        g.fillStyle = color;
+        g.beginPath();
+        g.moveTo(-reach + dx, -wide + dy);
+        g.quadraticCurveTo(dx, -wide * 0.85 + bend + dy, reach + dx, -bend * 0.4 - wide * 0.4 + dy);
+        g.quadraticCurveTo(reach + wide * 0.5 + dx, -bend * 0.4 + dy, reach + dx, -bend * 0.4 + wide * 0.4 + dy);
+        g.quadraticCurveTo(dx, wide * 0.85 + bend + dy, -reach + dx, wide + dy);
+        g.quadraticCurveTo(-reach - wide * 0.6 + dx, dy, -reach + dx, -wide + dy);
+        g.fill();
+      };
+      arm(5, 8, o.r * 0.62, 'rgba(10,8,0,.34)');
+      arm(0, 0, o.r * 0.58, '#4a2f1a');
+      arm(0, -2, o.r * 0.44, '#7e5630');
+      arm(-2, -5, o.r * 0.18, '#b4854e');
+      for (const s of [-1, 1]) leaf(g, o.r * 0.3 * s, bend * 0.4, s * 0.9, o.r * 1.2, o.r * 0.13, '#5e3d20', false);
+      g.restore();
+    },
     sickTree: (g, o, p, rand) => {
       softSpot(g, o.x, o.y, o.r * 3.6, '#4a1c6a', 0.55);
       trunk(g, o, rand, '#3c2c40', '#6a5470');
@@ -828,11 +1109,14 @@
       blob(g, o.x - o.r * 0.25, o.y - o.r * 0.3, o.r * 0.5, rand, 'rgba(255,255,240,.22)', 0.3, 7);
       for (let i = 0; i < 14; i++) ellipse(g, o.x + (rand() - 0.2) * o.r, o.y + (rand() - 0.1) * o.r * 0.9, 2 + rand() * 3, 2 + rand() * 2, rgba('#6f9a3a', 0.7));
     },
-    log: (g, o, p, rand) => {
+    log: (g, o, p, rand, neighbours) => {
       const len = o.r * 2.3, w = o.r * 0.82;
       g.save();
       g.translate(o.x, o.y);
-      g.rotate((rand() - 0.5) * 1.2);
+      const turn = chainAngle(o, neighbours) ?? (rand() - 0.5) * 1.2;
+      // Setzt sich der Stamm nach rechts fort, bleibt die Schnittfläche weg.
+      const cut = !neighbours.some((n) => n !== o && n.kind === 'log' && Math.hypot(n.x - o.x - Math.cos(turn) * 62, n.y - o.y - Math.sin(turn) * 62) < 30);
+      g.rotate(turn);
       ellipse(g, 6, w * 0.55, len * 0.55, w, 'rgba(20,25,10,.28)');
       const gr = g.createLinearGradient(0, -w, 0, w);
       gr.addColorStop(0, '#a87a44'); gr.addColorStop(0.35, '#8a5c30'); gr.addColorStop(1, '#46290f');
@@ -846,7 +1130,7 @@
         const y = (rand() - 0.5) * w * 1.7, x = -len / 2 + rand() * len * 0.6;
         g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + len * 0.15, y + (rand() - 0.5) * 6, x + len * 0.3, y); g.stroke();
       }
-      for (let i = 3; i > 0; i--) ellipse(g, len / 2 - 4, 0, i * w * 0.13, i * w * 0.3, ['#7a5028', '#c89a60', '#e0b878'][i % 3]);
+      if (cut) for (let i = 3; i > 0; i--) ellipse(g, len / 2 - 4, 0, i * w * 0.13, i * w * 0.3, ['#7a5028', '#c89a60', '#e0b878'][i % 3]);
       for (let i = 0; i < 22; i++) ellipse(g, -len * 0.3 + rand() * len * 0.45, -w * 0.75 + rand() * 8, 3 + rand() * 4, 3, ['#5f8a2c', '#86b040'][i % 2]);
       g.restore();
     },
@@ -892,6 +1176,33 @@
     },
   };
 
+  function polygon(g, points, fill) {
+    g.beginPath();
+    points.forEach((q) => g.lineTo(q.x, q.y));
+    g.closePath();
+    g.fillStyle = fill;
+    g.fill();
+  }
+
+  // Reihen gleicher Hindernisse sollen als ein langes Stück erscheinen: Richtung zum nächsten Glied, sonst null.
+  function chainAngle(o, neighbours) {
+    const links = neighbours.filter((n) => n !== o && n.kind === o.kind && Math.hypot(n.x - o.x, n.y - o.y) < o.r * 2.8);
+    if (!links.length) return null;
+    const near = links.reduce((a, b) => (Math.hypot(a.x - o.x, a.y - o.y) <= Math.hypot(b.x - o.x, b.y - o.y) ? a : b));
+    // Immer nach rechts ausgerichtet, sonst zeigen die Schnittflächen einer Reihe hin und her.
+    const a = Math.atan2(near.y - o.y, near.x - o.x);
+    return Math.cos(a) < 0 ? a + Math.PI : a;
+  }
+
+  // Wurzeln laufen vom nächsten Stamm weg.
+  function rootAngle(o, neighbours, rand) {
+    const from = (n) => Math.hypot(n.x - o.x, n.y - o.y) - n.r;
+    const trunks = neighbours.filter((n) => ['tree', 'sickTree', 'pine', 'stump'].includes(n.kind) && from(n) < 130);
+    if (!trunks.length) return chainAngle(o, neighbours) ?? rand() * TAU;
+    const near = trunks.reduce((a, b) => (from(a) <= from(b) ? a : b));
+    return Math.atan2(o.y - near.y, o.x - near.x);
+  }
+
   function drip(g, x, y, w, len, color) {
     g.beginPath();
     g.moveTo(x - w * 0.5, y);
@@ -930,26 +1241,132 @@
     for (const [dx, dy, k] of [[-0.3, -0.25, 0.55], [0.32, -0.05, 0.45], [-0.05, 0.35, 0.42]]) leafMass(g, rand, o.x + dx * r, o.y + dy * r, r * k, colors.slice(1), Math.round(r * 0.75), 10);
   }
 
-  function paintObstacle(g, o, theme) {
-    const paint = painters[o.kind];
+  // Die Burgmauer im Nadelwald ist aus Wespenpapier, nicht aus Baumstümpfen.
+  const localPainters = {
+    waspCastle: {
+      stump: (g, o, p, rand) => {
+        ellipse(g, o.x + 6, o.y + 9, o.r * 1.35, o.r * 1.25, 'rgba(15,12,10,.36)');
+        const bands = ['#5c5650', '#c4b8a4', '#8a8074', '#e4dac4', '#a4988a', '#efe6d2'];
+        bands.forEach((color, i) => blob(g, o.x - i * 1.2, o.y - i * 1.6, o.r * (1.32 - i * 0.2), rand, color, 0.09, 12));
+        ellipse(g, o.x - 6, o.y - 8, o.r * 0.2, o.r * 0.18, '#2c2622');
+      },
+    },
+  };
+
+  // Flache Lachen: erst alle Ränder, dann alle Flächen, damit Nachbarn zusammenlaufen.
+  const puddleLayers = {
+    mud: [
+      (g, o, p) => softSpot(g, o.x, o.y, o.r * 1.6, p.mud[0], 0.85),
+      (g, o, p, rand) => blob(g, o.x, o.y, o.r * 1.12, rand, mix(p.mud[1], p.mud[2], 0.16), 0.2, 15, 0.92),
+      (g, o, p, rand) => blob(g, o.x + 1, o.y + 2, o.r * 1.06, rand, p.mud[1], 0.2, 15, 0.92),
+      (g, o, p, rand) => {
+        softSpot(g, o.x - o.r * 0.1, o.y + o.r * 0.1, o.r * 0.85, p.mud[0], 0.75);
+        // Nasser Glanz und Blasen: Hier bleibt man stecken.
+        for (let i = 0; i < 3; i++) {
+          const x = o.x + (rand() - 0.5) * o.r * 1.2, y = o.y + (rand() - 0.5) * o.r, r = o.r * (0.14 + rand() * 0.2);
+          g.lineWidth = 1.4;
+          for (const k of [1, 0.6]) {
+            g.strokeStyle = rgba(p.mud[2], 0.34);
+            g.beginPath(); g.ellipse(x, y, r * 1.5 * k, r * 0.7 * k, 0, 0, TAU); g.stroke();
+          }
+        }
+        for (let i = 0; i < 6; i++) {
+          const x = o.x + (rand() - 0.5) * o.r * 1.4, y = o.y + (rand() - 0.5) * o.r * 1.2, r = 1.5 + rand() * 3;
+          ellipse(g, x, y, r, r, mix(p.mud[1], p.mud[2], 0.25));
+          ellipse(g, x - r * 0.3, y - r * 0.35, r * 0.35, r * 0.3, rgba(p.mud[2], 0.9));
+        }
+      },
+    ],
+    resinPuddle: [
+      (g, o) => softSpot(g, o.x, o.y, o.r * 1.45, '#4a2000', 0.5),
+      (g, o, p, rand) => {
+        blob(g, o.x, o.y, o.r * 1.06, rand, rgba(mix(p.resin, '#4a2000', 0.4), 0.8), 0.3, 13, 0.88);
+        for (let i = 0; i < 5; i++) ellipse(g, o.x + Math.cos(i * 1.9) * o.r * 1.2, o.y + Math.sin(i * 1.9) * o.r, 3 + rand() * 5, 3 + rand() * 4, rgba(p.resin, 0.85));
+      },
+      (g, o, p, rand) => {
+        // In der Mitte klar, am Rand dick: So liegt das Harz flach, statt sich zu wölben.
+        blob(g, o.x, o.y, o.r * 0.97, rand, radial(g, o.x, o.y, o.r * 1.1, [[0, rgba('#ffc850', 0.7)], [0.7, rgba(p.resin, 0.8)], [1, rgba(mix(p.resin, '#7a3a00', 0.4), 0.95)]]), 0.3, 13, 0.88);
+        for (const [dx, dy, k] of [[-0.35, -0.4, 0.26], [0.3, 0.2, 0.18], [-0.2, 0.35, 0.12]]) ellipse(g, o.x + dx * o.r, o.y + dy * o.r, o.r * k, o.r * k * 0.24, 'rgba(255,250,215,.6)', -0.25);
+        for (let i = 0; i < 5; i++) {
+          const x = o.x + (rand() - 0.5) * o.r, y = o.y + (rand() - 0.4) * o.r * 0.8, r = 2 + rand() * 4;
+          g.strokeStyle = 'rgba(255,240,180,.7)';
+          g.lineWidth = 1.2;
+          g.beginPath(); g.arc(x, y, r, 0, TAU); g.stroke();
+        }
+      },
+    ],
+  };
+
+  function paintStanding(g, o, theme, neighbours) {
+    const paint = localPainters[theme]?.[o.kind] ?? painters[o.kind];
     if (!paint) throw new Error('Unbekanntes Hindernis: ' + o.kind);
-    paint(g, o, palette(theme), rng(o.seed));
+    paint(g, o, palette(theme), rng(o.seed), neighbours);
+  }
+
+  // Büsche bestehen aus hunderten Blättern und stehen in Hecken zu Dutzenden. Wenige Fassungen, einmal gemalt und
+  // dann kopiert, sparen beim Start des Levels die meiste Zeit.
+  const LEAFY = ['bush', 'shrub', 'bramble'], LEAFY_VARIANTS = 8, LEAFY_REACH = 2;
+  function leafyStamp(g, theme) {
+    const sharp = g.getTransform().a, images = new Map();
+    return (o) => {
+      const variant = o.seed % LEAFY_VARIANTS, key = [o.kind, o.r, variant].join(), reach = o.r * LEAFY_REACH;
+      if (!images.has(key)) {
+        const image = canvas(reach * 2 * sharp, reach * 2 * sharp), c = image.getContext('2d');
+        c.scale(sharp, sharp);
+        paintStanding(c, { ...o, x: reach, y: reach, seed: variant + 1 }, theme, []);
+        images.set(key, image);
+      }
+      const image = images.get(key), snap = (v) => Math.round((v - reach) * sharp) / sharp;
+      g.drawImage(image, snap(o.x), snap(o.y), image.width / sharp, image.height / sharp);
+    };
+  }
+
+  function paintObstacles(g, obstacles, theme) {
+    for (const [kind, layers] of Object.entries(puddleLayers)) {
+      const flat = obstacles.filter((o) => o.kind === kind);
+      // Alle Lagen würfeln gleich, damit Rand und Fläche denselben Umriss haben.
+      for (const paint of layers) for (const o of flat) paint(g, o, palette(theme), rng(o.seed));
+    }
+    const standing = obstacles.filter((o) => !puddleLayers[o.kind]).sort((a, b) => a.y - b.y);
+    const stampLeafy = leafyStamp(g, theme);
+    for (const o of standing) {
+      if (LEAFY.includes(o.kind)) stampLeafy(o);
+      else paintStanding(g, o, theme, obstacles);
+    }
   }
 
   const crownCache = new Map();
   // Kantenlänge eines Kronenbilds im Verhältnis zum Kronenradius.
   const CROWN = 110, CROWN_SPAN = 2.4;
-  // Kronen teilen sich wenige Varianten, das spart Speicher bei vielen Bäumen.
-  function crownSprite(theme, sick, variant) {
-    const key = theme + sick + variant;
+  const crownPainters = {
+    tree: (g, rand, leaves) => broadCrown(g, rand, leaves, '#f4ffb0'),
+    sickTree: (g, rand) => {
+      broadCrown(g, rand, ['#33264a', '#4c3a62', '#6c567a', '#8c8458'], '#c890ff');
+      for (let i = 0; i < 14; i++) {
+        const x = (rand() - 0.5) * CROWN * 1.5, y = (rand() - 0.5) * CROWN * 1.5;
+        glow(g, x, y, 13, '#c8ff40', 0.55);
+        ellipse(g, x, y, 3.2, 4, '#d8f05a');
+      }
+    },
+    pine: needleCrown,
+  };
+
+  // Kronen teilen sich wenige Varianten, das spart Speicher bei vielen Bäumen. kind ist die Art des Hindernisses.
+  function crownSprite(theme, kind, variant) {
+    const paint = crownPainters[kind];
+    if (!paint) throw new Error('Keine Krone für: ' + kind);
+    const key = theme + kind + variant;
     let s = crownCache.get(key);
     if (s) return s;
-    const p = palette(theme);
-    const rand = rng(hash(key));
     s = canvas(CROWN * CROWN_SPAN, CROWN * CROWN_SPAN);
     const g = s.getContext('2d');
-    g.translate((CROWN * CROWN_SPAN) / 2, (CROWN * CROWN_SPAN) / 2);
-    const colors = sick ? ['#33264a', '#4c3a62', '#6c567a', '#8c8458'] : p.leaves;
+    g.translate(s.width / 2, s.height / 2);
+    paint(g, rng(hash(key)), palette(theme).leaves);
+    crownCache.set(key, s);
+    return s;
+  }
+
+  function broadCrown(g, rand, colors, shine) {
     const clumps = [[0, 0, 0.66]];
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * TAU + rand() * 0.6;
@@ -960,223 +1377,35 @@
       const r = CROWN * k;
       blob(g, x, y, r * 0.92, rand, colors[0], 0.14, 14);
       leafMass(g, rand, x, y, r, colors, Math.round(r * 2.4), 17);
-      softSpot(g, x - r * 0.3, y - r * 0.35, r * 0.8, sick ? '#c890ff' : '#f4ffb0', 0.22);
-    }
-    if (sick) for (let i = 0; i < 14; i++) {
-      const x = (rand() - 0.5) * CROWN * 1.5, y = (rand() - 0.5) * CROWN * 1.5;
-      glow(g, x, y, 13, '#c8ff40', 0.55);
-      ellipse(g, x, y, 3.2, 4, '#d8f05a');
-    }
-    crownCache.set(key, s);
-    return s;
-  }
-
-  /* ---------------- Boden ---------------- */
-
-  function paintNestFloor(g, world, p, rand) {
-    const { width: w, height: h } = world;
-    const restored = world.theme === 'nestRestored';
-    g.fillStyle = p.floor;
-    g.fillRect(0, 0, w, h);
-    const R = 34, dx = R * 1.5, dy = R * Math.sqrt(3);
-    for (let cx = 0, col = 0; cx < w + R; cx += dx, col++)
-      for (let cy = col % 2 ? dy / 2 : 0; cy < h + R; cy += dy) {
-        const roll = rand();
-        let fill = mix(p.cell, p.floor, rand() * 0.7);
-        if (restored && roll < 0.2) fill = mix('#ffd85a', '#fff2b0', rand());
-        if (!restored && roll < 0.12) fill = '#0e0703';
-        comb(g, cx, cy, R - 2, fill, mix(p.rim, p.floor, rand() * 0.5), 4);
-        if (restored && roll < 0.2) ellipse(g, cx - 8, cy - 9, 9, 4, 'rgba(255,255,230,.55)', -0.5);
-        if (!restored && roll > 0.94) {
-          g.strokeStyle = '#120903';
-          g.lineWidth = 3;
-          g.beginPath();
-          g.moveTo(cx - R, cy + (rand() - 0.5) * R);
-          g.lineTo(cx - R * 0.2, cy + (rand() - 0.5) * R);
-          g.lineTo(cx + R * 0.9, cy + (rand() - 0.5) * R * 1.6);
-          g.stroke();
-        }
-      }
-    // Außerhalb der Wabenwand liegt nichts mehr vom Nest.
-    const wall = world.obstacles.filter((o) => o.kind === 'combWall');
-    const xs = wall.map((o) => o.x), ys = wall.map((o) => o.y);
-    const rx = (Math.max(...xs) - Math.min(...xs)) / 2, ry = (Math.max(...ys) - Math.min(...ys)) / 2;
-    g.save();
-    g.translate(Math.min(...xs) + rx, Math.min(...ys) + ry);
-    g.scale(1, ry / rx);
-    const shade = restored ? '#5a3006' : '#080300';
-    const edge = g.createRadialGradient(0, 0, rx * 0.86, 0, 0, rx * 1.25);
-    edge.addColorStop(0, rgba(shade, 0));
-    edge.addColorStop(1, rgba(shade, restored ? 0.6 : 0.8));
-    g.fillStyle = edge;
-    g.fillRect(-w, -w, w * 2, w * 2);
-    g.restore();
-    for (let i = 0; i < w * h / 40000; i++) softSpot(g, rand() * w, rand() * h, 80 + rand() * 180, restored ? (i % 2 ? '#fff0a0' : '#d87a10') : (i % 3 ? '#000000' : '#c07818'), restored ? 0.3 : 0.4);
-    if (restored) for (let i = 0; i < w * h / 16000; i++) {
-      g.save();
-      g.translate(rand() * w, rand() * h);
-      g.scale(0.6, 0.6);
-      petals(g, 6, 11, 4, ['#ffffff', '#ff9ac0', '#b8a0ff'][i % 3], '#fff4d0', rand());
-      disc(g, 3.5, '#ffe25a', '#c88010');
-      g.restore();
-    }
-    else for (let i = 0; i < 26; i++) {
-      g.save();
-      g.translate(rand() * w, rand() * h);
-      g.rotate(rand() * TAU);
-      const r = 18 + rand() * 24;
-      blob(g, 0, 0, r, rand, rgba(p.honey, 0.3), 0.3, 11, 0.45);
-      blob(g, r * 1.3, 0, r * 0.25, rand, rgba(p.honey, 0.3), 0.3, 7);
-      ellipse(g, -r * 0.3, -r * 0.12, r * 0.35, r * 0.06, 'rgba(255,230,150,.35)');
-      g.restore();
+      softSpot(g, x - r * 0.3, y - r * 0.35, r * 0.8, shine, 0.22);
     }
   }
 
-  function waterStroke(g, line, width, style) {
-    g.beginPath();
-    line.points.forEach((pt, i) => (i ? g.lineTo(pt.x, pt.y) : g.moveTo(pt.x, pt.y)));
-    g.lineWidth = width;
-    g.strokeStyle = style;
-    g.stroke();
-  }
-
-  function paintWater(g, water, rand) {
-    g.lineCap = 'round';
-    g.lineJoin = 'round';
-    for (const [extra, color] of [[30, '#6a7a38'], [16, '#b49a62'], [4, '#d8c890'], [-3, '#3a92b0'], [-26, '#2c7ea4'], [-60, '#216a94']])
-      water.forEach((line) => line.halfWidth * 2 + extra > 0 && waterStroke(g, line, line.halfWidth * 2 + extra, color));
-    for (const line of water)
-      for (let i = 1; i < line.points.length; i++) {
-        const a = line.points[i - 1], b = line.points[i];
-        const len = Math.hypot(b.x - a.x, b.y - a.y);
-        const nx = -(b.y - a.y) / len, ny = (b.x - a.x) / len;
-        for (let d = 0; d < len; d += 16) {
-          const t = d / len, side = (rand() - 0.5) * 2;
-          const x = a.x + (b.x - a.x) * t + nx * side * line.halfWidth, y = a.y + (b.y - a.y) * t + ny * side * line.halfWidth;
-          if (Math.abs(side) > 0.86) ellipse(g, x + nx * side * 6, y + ny * side * 6, 4 + rand() * 7, 3 + rand() * 5, ['#a8a898', '#8a8c80', '#c4c0a8'][Math.floor(rand() * 3)]);
-          else if (rand() < 0.07) {
-            const r = 11 + rand() * 9, a0 = rand() * TAU;
-            g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, a0 + 0.5, a0 + TAU); g.closePath();
-            g.fillStyle = rand() < 0.5 ? '#4f9a42' : '#69b04a';
-            g.fill();
-            if (rand() < 0.4) { g.save(); g.translate(x, y); petals(g, 8, r * 0.75, 3, '#ffd8ec', '#fff'); disc(g, 3, '#ffe060', '#d09010'); g.restore(); }
-          }
+  // Nadelbaum von oben: Astquirle, nach innen kürzer und heller, in der Mitte die Spitze.
+  function needleCrown(g, rand, colors) {
+    const whorls = 5;
+    for (let k = 0; k < whorls; k++) {
+      const reach = CROWN * (1.04 - k * 0.19), arms = 11 - k, turn = rand() * TAU;
+      for (let i = 0; i < arms; i++) {
+        const a = turn + (i / arms) * TAU + (rand() - 0.5) * 0.2, len = reach * (0.84 + rand() * 0.16);
+        const light = clamp(0.5 - Math.cos(a - Math.PI / 4) * 0.4);
+        const shade = mix(colors[Math.min(2, k >> 1)], colors[Math.min(3, (k >> 1) + 1)], light);
+        g.save();
+        g.rotate(a);
+        g.fillStyle = 'rgba(5,15,10,.3)';
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(len * 0.7, len * 0.24); g.lineTo(len, 6); g.lineTo(len * 0.7, -len * 0.1); g.fill();
+        for (let d = len * 0.14; d < len; d += 5) {
+          const wide = Math.sin(clamp(d / len) * 2.75) * len * 0.21 + 3;
+          for (const s of [-1, 1]) leaf(g, d, 0, s * 0.85, wide * 1.35, 2.3, rand() < 0.3 ? mix(shade, '#ffffff', 0.12) : shade, false);
         }
-      }
-  }
-
-  // Dichte Teppiche kleiner Gänseblümchen. Um die Blüten zum Sammeln bleibt Wiese frei, damit sie auffallen.
-  function paintDaisyCarpet(g, { width: w, height: h, flowers }, rand) {
-    const SIZE = 22, sharp = 2;
-    const sprites = Array.from({ length: 5 }, (_, n) => {
-      const sprite = canvas(SIZE * sharp, SIZE * sharp);
-      const c = sprite.getContext('2d');
-      c.scale(sharp, sharp);
-      c.translate(SIZE / 2, SIZE / 2);
-      ellipse(c, 1.2, 1.8, 7.5, 7, 'rgba(25,50,10,.25)');
-      for (let k = 0; k < 9; k++) {
-        const a = (k / 9) * TAU + n * 0.4;
-        ellipse(c, Math.cos(a) * 4.6, Math.sin(a) * 4.6, 3.8, 1.7, k % 3 ? '#ffffff' : '#eef0fa', a);
-      }
-      ellipse(c, 0, 0, 2.7, 2.7, '#ffcf2e');
-      ellipse(c, -0.6, -0.7, 1.1, 1, '#fff09a');
-      return sprite;
-    });
-    for (let i = 0; i < (w * h) / 15000; i++) {
-      const x = rand() * w, y = rand() * h, reach = 60 + rand() * 120;
-      for (let n = 0; n < reach / 4.5; n++) {
-        const a = rand() * TAU, d = Math.sqrt(rand()) * reach, size = SIZE * (0.5 + rand() * 0.45);
-        const dx = x + Math.cos(a) * d, dy = y + Math.sin(a) * d * 0.75;
-        if (flowers.some((f) => Math.hypot(f.x - dx, f.y - dy) < 44)) continue;
-        g.drawImage(sprites[n % sprites.length], dx - size / 2, dy - size / 2, size, size);
+        g.strokeStyle = 'rgba(60,35,20,.45)';
+        g.lineWidth = 2;
+        g.beginPath(); g.moveTo(0, 0); g.lineTo(len * 0.86, 0); g.stroke();
+        g.restore();
       }
     }
-  }
-
-  // Bemalt den gesamten Boden mit allem, was sich nie bewegt.
-  function paintGround(g, world) {
-    const p = palette(world.theme);
-    const { width: w, height: h } = world;
-    const rand = rng(hash(world.theme));
-    if (p.nest) paintNestFloor(g, world, p, rand);
-    else {
-      const gr = g.createLinearGradient(0, 0, w, h);
-      gr.addColorStop(0, p.ground[0]);
-      gr.addColorStop(1, p.ground[1]);
-      g.fillStyle = gr;
-      g.fillRect(0, 0, w, h);
-      for (let i = 0; i < w * h / 16000; i++) softSpot(g, rand() * w, rand() * h, 50 + rand() * 170, p.patches[i % p.patches.length], 0.35 + rand() * 0.3);
-      // Trampelfeld aus hellem Licht, damit die Fläche Tiefe bekommt.
-      for (let i = 0; i < w * h / 400000 + 1; i++) softSpot(g, rand() * w, rand() * h, 200 + rand() * 260, '#fff6b0', 0.11);
-      if (world.theme === 'edge') {
-        const f = g.createLinearGradient(w * 0.35, 0, w * 0.8, 0);
-        f.addColorStop(0, 'rgba(60,62,30,0)');
-        f.addColorStop(1, 'rgba(60,62,30,.7)');
-        g.fillStyle = f;
-        g.fillRect(0, 0, w, h);
-      }
-      if (p.litter) for (let i = 0; i < w * h / 1100; i++) leaf(g, rand() * w, rand() * h, rand() * TAU, 8 + rand() * 9, 3 + rand() * 2.5, p.litter[Math.floor(rand() * p.litter.length)], i % 3 === 0);
-      g.lineCap = 'round';
-      const tufts = w * h / (p.litter ? 2600 : 850);
-      for (let i = 0; i < tufts; i++) {
-        const x = rand() * w, y = rand() * h;
-        g.strokeStyle = p.blades[Math.floor(rand() * p.blades.length)];
-        g.lineWidth = 1.7;
-        g.beginPath();
-        for (let k = -1; k <= 1; k++) {
-          g.moveTo(x + k * 2.5, y);
-          g.quadraticCurveTo(x + k * 4, y - 6, x + k * (5 + rand() * 4), y - 7 - rand() * 7);
-        }
-        g.stroke();
-      }
-      for (let i = 0; i < w * h / 11000; i++) {
-        const x = rand() * w, y = rand() * h;
-        if (i % 3 === 0) for (let k = 0; k < 3; k++) ellipse(g, x + Math.cos(k * 2.1) * 4, y + Math.sin(k * 2.1) * 4, 4.2, 3.4, p.blades[1], k * 2.1);
-        else {
-          const c = p.specks[Math.floor(rand() * p.specks.length)];
-          for (let n = 0; n < 4; n++) {
-            const px = x + (rand() - 0.5) * 34, py = y + (rand() - 0.5) * 34;
-            for (let k = 0; k < 4; k++) ellipse(g, px + Math.cos(k * 1.57) * 2, py + Math.sin(k * 1.57) * 2, 1.8, 1.8, c);
-            ellipse(g, px, py, 1.2, 1.2, '#e0a020');
-          }
-        }
-      }
-      if (world.theme === 'daisies') paintDaisyCarpet(g, world, rand);
-      if (world.theme === 'sickgrove') {
-        g.strokeStyle = 'rgba(120,60,150,.45)';
-        for (const o of world.obstacles.filter((o) => o.kind === 'sickTree'))
-          for (let i = 0; i < 9; i++) {
-            let x = o.x, y = o.y, a = rand() * TAU;
-            for (let k = 0; k < 7; k++) {
-              g.lineWidth = 9 - k;
-              g.beginPath(); g.moveTo(x, y);
-              a += (rand() - 0.5) * 1.1;
-              x += Math.cos(a) * 32; y += Math.sin(a) * 32;
-              g.lineTo(x, y); g.stroke();
-            }
-          }
-      }
-      if (world.theme === 'rain') for (let i = 0; i < w * h / 70000; i++) {
-        const x = rand() * w, y = rand() * h, r = 22 + rand() * 42, seed = Math.floor(rand() * 1e6);
-        blob(g, x, y, r, rng(seed), 'rgba(30,55,70,.55)', 0.3, 10, 0.6);
-        ellipse(g, x - r * 0.2, y - r * 0.18, r * 0.5, r * 0.12, 'rgba(190,220,240,.35)');
-      }
-    }
-    if (world.water.length) paintWater(g, world.water, rand);
-    // Kronenschatten liegen unter den Stämmen.
-    for (const o of world.obstacles)
-      if (o.crownR) softSpot(g, o.x + o.crownR * 0.25, o.y + o.crownR * 0.3, o.crownR * 1.25, '#0c1404', 0.5);
-    for (const o of [...world.obstacles].sort((a, b) => a.y - b.y)) paintObstacle(g, o, world.theme);
-    // dichter Rand als sichtbare Grenze
-    for (const [len, at] of [[w, (t, d) => [t, d]], [w, (t, d) => [t, h - d]], [h, (t, d) => [d, t]], [h, (t, d) => [w - d, t]]])
-      for (let t = 0; t < len; t += 34) {
-        const [x, y] = at(t + rand() * 20, -6 + rand() * 14);
-        if (p.nest) comb(g, x, y, 34, mix(p.edge, p.wall, rand() * 0.4), p.rim, 3);
-        else {
-          blob(g, x, y, 30 + rand() * 14, rand, rgba(p.edge, 0.95), 0.25, 9);
-          leafMass(g, rand, x, y, 36, [p.edge, p.leaves[0], p.leaves[1], p.leaves[2]], 16, 14);
-        }
-      }
+    for (let i = 0; i < 8; i++) leaf(g, 0, 0, i * 0.785, 15, 3, colors[3], false);
+    ellipse(g, 0, 0, 4, 4, mix(colors[3], '#ffffff', 0.4));
   }
 
   /* ---------------- Gemalte Szenen ---------------- */
@@ -1376,7 +1605,7 @@
     meadowGrass(g, w, h, h * 0.8, 12);
   }
 
-  /** healed: nach dem Durchspielen mit heilem Nest, Blumenwiese und Juna. */
+  /** healed: sobald das Nest wieder steht, mit Blumenwiese und Juna. */
   function drawTitleBackdrop(g, w, h, t, healed) {
     const u = h / 720;
     const rand = rng(10);
@@ -1435,10 +1664,11 @@
     }
     swarmAround(g, w * 0.8, h * 0.27, u, t, 9);
     meadowFlowers(g, w, h, h * 0.79, 18, t, true);
-    // gemeinsames Blatt, auf dem beide sitzen
+    // gemeinsames Blatt, auf dem beide sitzen. Hochkant richtet sich das Paar nach der Breite.
+    const v = Math.min(u, w / 560);
     g.save();
     g.translate(w * 0.5, h * 0.79);
-    g.scale(u, u);
+    g.scale(v, v);
     ellipse(g, 0, 38, 300, 34, 'rgba(40,20,20,.3)');
     leaf(g, -340, 4, 0.016, 680, 96, '#3f7a2c', false);
     leaf(g, -316, 0, 0.008, 632, 64, '#5c9c38', false);
@@ -1447,164 +1677,21 @@
     g.beginPath(); g.moveTo(-290, 2); g.quadraticCurveTo(0, 10, 290, 4); g.stroke();
     g.restore();
     glow(g, w * 0.5, h * 0.7, 210 * u, '#ffc870', 0.35);
-    portrait(g, w * 0.5 - 112 * u, h * 0.79 - 68 * u, 2.15 * u, { facing: 1, t, sitting: true });
-    portrait(g, w * 0.5 + 112 * u, h * 0.79 - 68 * u, 2.15 * u, { facing: -1, t, juna: true, sitting: true });
+    portrait(g, w * 0.5 - 112 * v, h * 0.79 - 68 * v, 2.15 * v, { facing: 1, t, sitting: true });
+    portrait(g, w * 0.5 + 112 * v, h * 0.79 - 68 * v, 2.15 * v, { facing: -1, t, juna: true, sitting: true });
     for (let i = 0; i < 46; i++) {
       const x = rand() * w + Math.sin(t * 0.6 + i) * 30, y = h * (0.45 + rand() * 0.5) + Math.cos(t * 0.8 + i * 2) * 20;
       glow(g, x, y, (5 + (i % 4) * 3) * u, '#ffe070', 0.55 + Math.sin(t * 2 + i) * 0.35);
     }
   }
 
-  // Der Rundweg um das Nest, beginnend unten, im Uhrzeigersinn. Ganze Zahlen sind die Stationen.
-  const loopAngle = (station) => Math.PI / 2 + ((station + 0.5) / 10) * TAU;
-  const loopPoint = (w, h, a) => ({ x: w / 2 + Math.cos(a) * w * 0.34, y: h / 2 + Math.sin(a) * h * 0.34 });
-  const mapStations = (w, h) => Array.from({ length: 10 }, (_, i) => loopPoint(w, h, loopAngle(i)));
-
-  function paintMapBase(g, w, h) {
-    const rand = rng(33), u = Math.min(w, h) / 720;
-    g.fillStyle = '#2c5432';
-    g.fillRect(0, 0, w, h);
-    g.save();
-    g.translate(w / 2, h / 2);
-    g.scale(w / h, 1);
-    ellipse(g, 0, 0, h * 0.47, h * 0.47, radial(g, 0, 0, h * 0.47, [[0, '#b8d868'], [0.75, '#8cbc50'], [0.93, '#6a9c42'], [1, 'rgba(70,120,50,0)']]));
-    g.restore();
-    for (let i = 0; i < 70; i++) softSpot(g, rand() * w, rand() * h, (40 + rand() * 90) * u, i % 2 ? '#d8e878' : '#3c6c30', 0.3);
-    g.lineCap = 'round';
-    for (let i = 0; i < (w * h) / 700; i++) {
-      const x = rand() * w, y = rand() * h;
-      g.strokeStyle = ['#5c9437', '#a8d060', '#4a8233'][i % 3];
-      g.lineWidth = 1.4;
-      g.beginPath(); g.moveTo(x, y); g.lineTo(x + (rand() - 0.5) * 5, y - 5 * u); g.stroke();
-    }
-    // Bach im Osten, zwischen den Stationen
-    g.lineJoin = 'round';
-    for (const [lw, c] of [[24, '#b8a468'], [16, '#3a92b0'], [6, '#6ab8cc']]) {
-      g.strokeStyle = c; g.lineWidth = lw * u;
-      g.beginPath(); g.moveTo(w * 0.02, h * 0.34); g.bezierCurveTo(w * 0.18, h * 0.3, w * 0.14, h * 0.18, w * 0.32, -10); g.stroke();
-    }
-    const spots = mapStations(w, h);
-    const greens = ['#1f4a2b', '#2f6434', '#47823a', '#72a646'];
-    for (let i = 0; i < 1100; i++) {
-      const x = rand() * w, y = rand() * h;
-      const e = Math.hypot((x - w / 2) / w, (y - h / 2) / h);
-      if (e < 0.44 || spots.some((s) => Math.hypot(s.x - x, s.y - y) < 60 * u)) continue;
-      const r = (14 + rand() * 20) * u;
-      ellipse(g, x + r * 0.3, y + r * 0.4, r, r * 0.9, 'rgba(10,25,5,.35)');
-      blob(g, x, y, r, rand, greens[i % 2], 0.18, 10);
-      blob(g, x - r * 0.25, y - r * 0.3, r * 0.6, rand, greens[2 + (rand() < 0.3)], 0.3, 8);
-    }
-    for (let i = 0; i < 60; i++) {
-      const a = rand() * TAU, d = 0.12 + rand() * 0.3;
-      const x = w / 2 + Math.cos(a) * w * d, y = h / 2 + Math.sin(a) * h * d;
-      if (spots.some((s) => Math.hypot(s.x - x, s.y - y) < 50 * u)) continue;
-      const r = (9 + rand() * 9) * u;
-      ellipse(g, x + r * 0.3, y + r * 0.45, r, r * 0.85, 'rgba(20,45,8,.3)');
-      for (const [dx, dy, k, c] of [[0, 0, 1, 1], [-0.45, 0.25, 0.7, 1], [0.5, 0.2, 0.65, 1], [-0.2, -0.3, 0.62, 2], [0.15, -0.45, 0.32, 3]]) blob(g, x + dx * r, y + dy * r, r * k, rand, base.leaves[c], 0.18, 10);
-    }
-  }
-
-  // Der Ursprungsbaum steht vor dem Ende des Kreises und heilt mit dem letzten Level.
-  function paintOriginTree(g, u, { x, y }, healed) {
-    softSpot(g, x + 70 * u, y + 10 * u, 90 * u, healed ? '#ffe070' : '#6a2a90', healed ? 0.45 : 0.7);
-    g.drawImage(crownSprite('meadow', !healed, 0), x + 20 * u, y - 45 * u, 110 * u, 110 * u);
-  }
-
-  const MAP_HIVE_SCALE = 0.72;
-  const mapHiveTop = (h, u) => h / 2 - 66 * u;
-
-  function drawMapBackdrop(g, w, h, progress, rebuilt) {
-    const done = clamp(progress, 0, 10);
-    const u = Math.min(w, h) / 720;
-    sceneLayer(g, 'map', w, h, (layer) => paintMapBase(layer, w, h));
-    sceneLayer(g, 'mapProgress' + done, w, h, (layer) => paintMapProgress(layer, w, h, done));
-    hive(g, w / 2, mapHiveTop(h, u), MAP_HIVE_SCALE * u, rebuilt ? 1 : 0);
-  }
-
-  /* Das Erwachen: Entlang des Rundwegs geht Blume um Blume auf, aus jeder fliegt eine Biene zum Nest und setzt eine Wabe. */
-  const WAKE_GAP = 0.22, BLOOM_SECONDS = 0.7, HOMEWARD_SECONDS = 1.5;
-  const AWAKENING_SECONDS = (HIVE_CELLS.length - 1) * WAKE_GAP + BLOOM_SECONDS + HOMEWARD_SECONDS;
-  const WAKING_SPECIES = ['daisy', 'poppy', 'tulip', 'cornflower', 'rose', 'lavender'];
-
-  function drawAwakening(g, w, h, t) {
-    const u = Math.min(w, h) / 720;
-    const wakers = HIVE_CELLS.map((cell, i) => ({
-      from: loopPoint(w, h, loopAngle((i / (HIVE_CELLS.length - 1)) * 9)),
-      to: { x: w / 2 + cell.x * MAP_HIVE_SCALE * u, y: mapHiveTop(h, u) + cell.y * MAP_HIVE_SCALE * u },
-      age: t - i * WAKE_GAP,
-    }));
-    const landed = wakers.filter(({ age }) => age >= BLOOM_SECONDS + HOMEWARD_SECONDS).length;
-    hive(g, w / 2, mapHiveTop(h, u), MAP_HIVE_SCALE * u, landed / HIVE_CELLS.length);
-    wakers.forEach(({ from, age }, i) => { if (age > 0) drawWakingFlower(g, from, age, u, WAKING_SPECIES[i % WAKING_SPECIES.length]); });
-    wakers.forEach(({ from, to, age }, i) => {
-      const k = (age - BLOOM_SECONDS) / HOMEWARD_SECONDS;
-      if (k > 0) drawHomewardBee(g, from, to, k, u, t, i);
-    });
-  }
-
-  function drawWakingFlower(g, { x, y }, age, u, species) {
-    glow(g, x, y, 60 * u, '#fff0a0', clamp(1.4 - age));
-    drawPlant(g, { x, y, scale: 1.7 * u, species, growth: clamp(age / BLOOM_SECONDS), sway: Math.sin(age * 5) * 0.12 * Math.exp(-age) });
-  }
-
-  function drawHomewardBee(g, from, to, k, u, t, i) {
-    if (k >= 1) {
-      glow(g, to.x, to.y, 34 * u, '#fff6c0', clamp(1 - (k - 1) * 3));
-      return;
-    }
-    // Ein Bogen quer zur Luftlinie, damit der Schwarm nicht wie auf Schienen fliegt.
-    const at = (q) => {
-      const e = ease(q), bend = Math.sin(q * Math.PI) * 0.16 * (i % 2 ? 1 : -1);
-      return { x: from.x + (to.x - from.x) * e - (to.y - from.y) * bend, y: from.y + (to.y - from.y) * e + (to.x - from.x) * bend };
-    };
-    const here = at(k), ahead = at(k + 0.02);
-    drawBee(g, { x: here.x, y: here.y, angle: Math.atan2(ahead.y - here.y, ahead.x - here.x), scale: 0.8 * u, look: 'resident' + (i % 6), wingT: t + i, overlay: false });
-  }
-
-  function paintMapProgress(g, w, h, done) {
-    const u = Math.min(w, h) / 720;
-    const spots = mapStations(w, h);
-    paintOriginTree(g, u, spots[9], done >= 10);
-    const at = (a) => { const { x, y } = loopPoint(w, h, a); return [x, y]; };
-    // Flugbahn: vom Nest nach unten, dann im Kreis.
-    const path = (to) => {
-      g.beginPath();
-      g.moveTo(w / 2, h / 2 + 40 * u);
-      g.quadraticCurveTo(w / 2, h * 0.75, spots[0].x, spots[0].y);
-      for (let a = loopAngle(0); a <= to + 1e-6; a += 0.05) g.lineTo(...at(a));
-      g.lineTo(...at(Math.max(to, loopAngle(0))));
-    };
-    g.lineCap = 'round';
-    g.setLineDash([3 * u, 12 * u]);
-    g.lineWidth = 4 * u;
-    g.strokeStyle = 'rgba(255,248,220,.8)';
-    path(loopAngle(10));
-    g.stroke();
-    g.setLineDash([]);
-    if (done > 0) {
-      const to = loopAngle(done);
-      for (const [lw, c] of [[18, 'rgba(255,220,80,.3)'], [9, 'rgba(255,230,110,.6)'], [4, '#fff6b8']]) {
-        g.lineWidth = lw * u; g.strokeStyle = c; path(to); g.stroke();
-      }
-      const species = ['daisy', 'poppy', 'cornflower', 'tulip', 'rose', 'bluebell'];
-      const rand = rng(44);
-      for (let i = 0; i < Math.min(done, 9) * 9 + (done >= 10 ? 18 : 0); i++) {
-        const a = loopAngle(i / 9);
-        const [x, y] = at(a);
-        drawPlant(g, { x: x + (rand() - 0.5) * 60 * u, y: y + (rand() - 0.5) * 50 * u, scale: (0.45 + rand() * 0.3) * u, species: species[i % species.length] });
-      }
-    }
-    spots.forEach((p, i) => {
-      ellipse(g, p.x + 3 * u, p.y + 5 * u, 25 * u, 23 * u, 'rgba(10,25,5,.4)');
-      if (i < done) glow(g, p.x, p.y, 46 * u, '#ffe870', 0.6);
-      comb(g, p.x, p.y, 25 * u, i < done ? '#ffd048' : '#8a7a50', i < done ? '#fff4c0' : '#e8dcb0', 3.5 * u);
-      if (i < done) drawPlant(g, { x: p.x, y: p.y, scale: 0.85 * u, species: i === 9 ? 'sunflowerGiant' : 'daisy' });
-    });
-  }
-
   BG.art = {
-    drawBee, drawPlant, drawStatus, drawMapBackdrop, drawAwakening, AWAKENING_SECONDS, drawTitleBackdrop, drawEnding, mapStations,
-    paintGround, crownSprite, CROWN_SPAN, palette,
-    glow, leaf, star, ellipse, rng, hash, rgba, canvas,
+    // Wesen, Pflanzen, Landschaft
+    drawBee, drawPlant, drawStatus, isGiant, crownSprite, CROWN_SPAN, palette, paintObstacles, hive, HIVE_CELLS,
+    // gemalte Szenen
+    drawTitleBackdrop, drawEnding, sceneLayer,
+    // Werkzeuge
+    canvas, rng, hash, clamp, ease, mix, rgba, ellipse, blob, blobPath, traceBlob, radial, softSpot, glow, star, leaf, oakLeaf, acorn, petals, disc,
+    comb, polygon, leafMass,
   };
 })();
